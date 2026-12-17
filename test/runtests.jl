@@ -5,4 +5,5 @@ using Test
 @testset "SophiaJL.jl" begin
     # Write your tests here.
     include("test_data.jl")
+    include("test_types.jl")
 end
