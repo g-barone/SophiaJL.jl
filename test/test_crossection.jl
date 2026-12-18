@@ -66,4 +66,15 @@ using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twobac
         @test_throws ArgumentError crossection(0.1, 20, 13)
     end
 
+    @testset "4. Referências numéricas do Fortran" begin
+        # Valores de eventgen.f, com INITIAL(nl0) chamado antes de cada núcleon.
+        # As diferenças pequenas são comparadas com tolerância, não bit a bit.
+        @test isapprox(crossection(0.34, 1, 13), 427.23627342228292; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(0.34, 11, 13), 408.62193102157551; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(1.5, 3, 13), 155.08735157250709; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(0.34, 4, 13), 79.993800791533374; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(1.5, 3, 14), 138.49865093889483; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(5.0, 11, 14), 0.022488573307554556; rtol = 1e-6, atol = 1e-10)
+    end
+
 end

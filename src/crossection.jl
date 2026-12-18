@@ -139,6 +139,10 @@ Valores de `ndir`:
 - `9`: `res + dir + diffr`
 - `10`: apenas difrativo (`diffr`)
 - `11..19`: seção de choque individual da ressonância `ndir - 10`
+
+Requer `x` finito e não negativo, `nl0` igual a `13` (próton) ou `14`
+(nêutron), e `ndir` no intervalo `0:19`. Caso contrário, lança
+`ArgumentError`.
 """
 function crossection(
     x::Real,
