@@ -224,10 +224,139 @@ reproduzir a figura, mantenha também o script que lê as grades e gera o gráfi
 Os arquivos de dados temporários em `/tmp` e a imagem exportada não substituem
 esse script.
 
+### Validação estatística de `sample_eps` e `sample_s`
+
+Os drivers em
+[`test/sampling_tests/stat_test/`](../../test/sampling_tests/stat_test/)
+comparam as distribuições produzidas pelos amostradores Fortran e Julia. O
+[`test_sampling_stat.f`](../../test/sampling_tests/stat_test/test_sampling_stat.f)
+gera as amostras Fortran,
+[`test_sampling_stat_julia.jl`](../../test/sampling_tests/stat_test/test_sampling_stat_julia.jl)
+gera as amostras Julia e
+[`compare_stat.py`](../../test/sampling_tests/stat_test/compare_stat.py)
+compara os pares e grava
+[`comparison_stat.txt`](../../test/sampling_tests/stat_test/comparison_stat.txt).
+Cada amostra é gravada como um valor por linha. Os arquivos `fortran_*.txt` e
+`julia_*.txt` contêm os dados brutos de cada implementação.
+
+#### Configuração e cenários
+
+Cada cenário gera `N = 100000` amostras. As duas implementações usam `L0 = 13`
+(próton), `E0 = 1e8 GeV` e inicializam as propriedades de ressonância com
+`INITIAL(13)` no Fortran e `initial(13)` na Julia.
+
+| Rotina | Configuração | Caso exercitado |
+| --- | --- | --- |
+| `sample_eps` | Corpo negro, `TBB = 6000 K` | Amostragem térmica; para `E0 = 1e8 GeV`, o limiar é aproximadamente `0.71 eV` e o limite superior usado é `42 eV`. |
+| `sample_eps` | Lei de potência, `alpha1 = 1.5`, `alpha2 = 2.5`, quebra `epsb = 20 eV`, limites de `0.1` a `1e4 eV` | Amostragem de um espectro quebrado; no Fortran, `TBB = 0` seleciona esse regime. |
+| `sample_s` | `eps = 2e-8 GeV` | `smax ≈ 8.88 GeV²`, abaixo de `s0 = 10 GeV²`; exercita somente o método de rejeição. |
+| `sample_s` | `eps = 1e-6 GeV` | `smax ≈ 400.88 GeV²`, acima de `s0`; exercita a combinação dos métodos de rejeição e inversão analítica. |
+
+`sample_s` amostra `s` segundo uma distribuição proporcional a
+`(s - m_N²) * sigma_Ngamma`, conforme a função `functs` de `sampling.f` e sua
+implementação em [`src/sampling.jl`](../../src/sampling.jl). Os valores de
+`eps` desse teste são fixos: ele não compara a distribuição de `sample_s` para
+uma faixa de energias de fóton.
+
+#### Geração e comparação
+
+No Ubuntu/WSL, compile o driver Fortran usando as rotinas de `SOPHIA_F77`:
+
+```bash
+cd ~/SOPHIA_F77
+gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
+  ~/SophiaJL/test/sampling_tests/stat_test/test_sampling_stat.f \
+  eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
+  -o /tmp/test_sampling_stat
+```
+
+Os nomes dos arquivos de saída do driver Fortran são relativos ao diretório de
+trabalho. Execute-o a partir da pasta de testes para gravar as amostras junto
+aos scripts:
+
+```bash
+cd ~/SophiaJL/test/sampling_tests/stat_test
+/tmp/test_sampling_stat
+```
+
+O gerador Julia salva os arquivos no diretório do próprio script. Execute-o e,
+em seguida, execute o comparador:
+
+```bash
+cd ~/SophiaJL
+julia --project=. test/sampling_tests/stat_test/test_sampling_stat_julia.jl
+python3 test/sampling_tests/stat_test/compare_stat.py
+```
+
+O comparador requer NumPy e SciPy no ambiente Python. Para cada par, valida
+formato e valores finitos não negativos e calcula média, desvio-padrão, mediana,
+extremos e quantis. Também aplica o teste KS bilateral às amostras completas e
+um qui-quadrado de Pearson a histogramas logarítmicos das amostras positivas.
+O histograma começa com 60 bins entre os extremos combinados; bins esparsos são
+agrupados para que as frequências esperadas sejam pelo menos 5. O relatório
+inclui ainda as razões Julia/Fortran dos bins com pelo menos 100 amostras.
+Essa comparação é executada manualmente; ela não faz parte de `Pkg.test()` e
+não cobre todos os parâmetros ou casos-limite dos amostradores.
+
+Os geradores não usam a mesma sequência aleatória: a Julia define um
+`MersenneTwister` com uma semente distinta para cada cenário, enquanto o driver
+Fortran chama `RNDM(0)` sem definir uma semente nesse teste. A comparação é,
+portanto, estatística e não elemento a elemento. No conjunto de arquivos
+atualmente reportado, cada lado tem 100.000 amostras por cenário e não há
+valores zero.
+
+#### Resultados atuais
+
+O nível de significância usado no relatório é `alpha = 0.01`. A hipótese nula
+dos testes é que as amostras Fortran e Julia vêm da mesma distribuição.
+
+| Cenário | KS `D` | KS `p` | Qui-quadrado | gl | Qui-quadrado `p` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `sample_eps` — corpo negro | `0.00333` | `0.6350` | `49.43` | 54 | `0.6511` |
+| `sample_eps` — lei de potência | `0.00262` | `0.8815` | `42.00` | 51 | `0.8112` |
+| `sample_s` — só rejeição | `0.00434` | `0.3022` | `61.94` | 59 | `0.3716` |
+| `sample_s` — misto | `0.00505` | `0.1555` | `119.58` | 46 | `1.8292e-8` |
+
+Nos três primeiros cenários, ambos os testes têm `p > 0.01`: não há evidência
+estatística, nesses testes e com esses parâmetros, para rejeitar a hipótese de
+distribuições iguais. Isso não prova equivalência geral entre as
+implementações. No cenário misto, os testes dão sinais diferentes: o KS não
+rejeita a hipótese nula a 1%, mas o qui-quadrado detecta diferença nas
+frequências dos bins. O relatório também registra uma diferença relativa de
+cerca de `4.55%` no quantil de 1% (`43.375` no Fortran e `41.400` na Julia); os
+mínimos observados são `6.935` e `2.0596`, respectivamente. O resultado misto
+não deve ser descrito como equivalência confirmada.
+
+#### Diferença pendente no ramo misto de `sample_s`
+
+Há uma divergência concreta entre os códigos que pode explicar o resultado
+misto. A descrição de `sample_s` em `SOPHIA_F77/sampling.f` diz que a rejeição
+amostra no intervalo de `smin` a `s0`. Porém, a expressão Fortran usa
+`s = smin + r2 * (smax - smin)`. Na implementação Julia, `s_hi` limita esse
+ramo a `min(smax, s0)`, e a proposta é gerada até `s_hi`. Como no cenário misto
+`smax ≈ 400.88` e `s0 = 10`, os intervalos propostos são diferentes.
+
+Isso pode ser um bug legado no Fortran ou uma divergência intencional da
+tradução Julia; os resultados atuais, sozinhos, não determinam qual
+comportamento deve ser preservado. Para validar a reprodução literal do Fortran,
+a Julia teria de seguir o intervalo que o código Fortran realmente usa. Para
+seguir o intervalo declarado pelo comentário, seria necessário corrigir o
+Fortran e regenerar as amostras dos dois lados antes de comparar novamente.
+Essa decisão e uma nova execução são necessárias antes de concluir equivalência
+no cenário misto.
+
+As quadraturas usadas para calcular as integrais não parecem ser a causa dessa
+diferença: o `GAUSS` Fortran contém oito nós positivos e avalia cada um junto à
+sua imagem simétrica (16 avaliações), como a quadratura
+[`gauss_legendre_16`](../../src/math.jl) da Julia, embora o comentário antigo
+no Fortran a chame de “8 points”.
+
 ## Próximas etapas da migração
 
-O próximo passo é versionar o script que gera a figura e investigar as pequenas
-diferenças restantes entre as curvas. Depois, a migração pode avançar para
-outras rotinas de cálculo e geração de eventos, identificando as variáveis
-`COMMON` que cada rotina lê ou altera e passando os dados necessários por
-`SimulationConfig`, `EventState` ou argumentos explícitos.
+As próximas etapas incluem versionar o script que gera a figura de
+`crossection`, resolver a diferença no ramo misto de `sample_s` e repetir a
+comparação estatística depois de decidir qual comportamento deve ser referência.
+Depois, a migração pode avançar para outras rotinas de cálculo e geração de
+eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e
+passando os dados necessários por `SimulationConfig`, `EventState` ou
+argumentos explícitos.
