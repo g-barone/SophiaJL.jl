@@ -61,6 +61,9 @@ using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twobac
         # Entradas inválidas
         @test_throws ArgumentError crossection(1.0, 25, 13)
         @test_throws ArgumentError crossection(1.0, 3, 99)
+        @test_throws ArgumentError crossection(-0.1, 3, 13)
+        @test_throws ArgumentError crossection(Inf, 3, 13)
+        @test_throws ArgumentError crossection(0.1, 20, 13)
     end
 
 end

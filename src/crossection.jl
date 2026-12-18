@@ -150,6 +150,8 @@ function crossection(
         throw(ArgumentError("nl0 inválido em crossection: $nl0 (esperado 13 ou 14)"))
 
     fx = Float64(x)
+    isfinite(fx) && fx >= 0 || throw(ArgumentError("Energia do fóton x deve ser >= 0 em crossection (recebido $x)"))
+    0 <= ndir <= 19 || throw(ArgumentError("ndir inválido em crossection: $ndir (deve estar entre 0 e 19)"))
     pm = AM[nl0]
     s  = pm * pm + 2.0 * pm * fx
 
