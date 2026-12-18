@@ -1,0 +1,66 @@
+# test/test_crossection.jl
+using Test
+using SophiaJL
+using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twoback, crossection
+
+@testset "Validação de crossection.jl" begin
+
+    @testset "1. initial(l0)" begin
+        rp = initial(13)
+        rn = initial(14)
+        @test rp isa ResonanceProps
+        @test rn isa ResonanceProps
+        @test rp.nampres[1] == "D+1232"
+        @test rn.nampres[1] == "D01232"
+        @test isapprox(rp.sig0[1], (4.893089117 / SophiaJL.AM2[13]) * 1.0 * 5.6; rtol = 1e-12)
+        @test isapprox(rn.sig0[1], (4.893089117 / SophiaJL.AM2[14]) * 1.0 * 6.1; rtol = 1e-12)
+        @test_throws ArgumentError initial(1)
+    end
+
+    @testset "2. Funções auxiliares (breitwigner, pl, ef, singleback, twoback)" begin
+        @test breitwigner(100.0, 0.11, 1.231, 0.0) == 0.0
+        @test breitwigner(100.0, 0.11, 1.231, 0.34) > 0.0
+        @test pl(0.10, 0.152, 0.25, 2.0) == 0.0
+        @test isapprox(pl(0.25, 0.152, 0.25, 2.0), 1.0; rtol = 1e-12)
+        @test ef(0.15, 0.152, 0.17) == 0.0
+        @test isapprox(ef(0.237, 0.152, 0.17), 0.5; rtol = 1e-12)
+        @test ef(0.40, 0.152, 0.17) == 1.0
+        @test_throws ArgumentError ef(0.2, 0.1, 0.0)
+        @test singleback(0.10) == 0.0
+        @test singleback(0.25) > 0.0
+        @test twoback(0.30) == 0.0
+        @test twoback(0.60) > 0.0
+    end
+
+    @testset "3. crossection (limiar, pico da Δ(1232), alta energia e consistência de ndir)" begin
+        # Abaixo do limiar de fotoprodução (s < 1.1646)
+        @test crossection(0.10, 3, 13) == 0.0
+        @test crossection(0.10, 3, 14) == 0.0
+
+        # Região da ressonância Δ(1232) (~0.34 GeV): soma das 9 ressonâncias bate com ndir=1
+        x_res = 0.34
+        sum_res = sum(crossection(x_res, 10 + i, 13) for i in 1:9)
+        @test isapprox(crossection(x_res, 1, 13), sum_res; rtol = 1e-12)
+        @test crossection(x_res, 11, 13) > 300.0 # pico característico da Δ(1232) em μb
+
+        # Consistência entre modos (ndir = 3, 1, 4, 5, 10)
+        x_mid = 1.5
+        @test isapprox(
+            crossection(x_mid, 3, 13),
+            crossection(x_mid, 2, 13) + crossection(x_mid, 5, 13) + crossection(x_mid, 10, 13) +
+            (crossection(x_mid, 0, 13) - crossection(x_mid, 9, 13));
+            rtol = 1e-12,
+        )
+
+        # Alta energia (x > 10 GeV): ressonâncias e canal direto zeram
+        @test crossection(50.0, 1, 13) == 0.0
+        @test crossection(50.0, 4, 13) == 0.0
+        @test crossection(50.0, 11, 13) == 0.0
+        @test crossection(50.0, 3, 14) > 50.0
+
+        # Entradas inválidas
+        @test_throws ArgumentError crossection(1.0, 25, 13)
+        @test_throws ArgumentError crossection(1.0, 3, 99)
+    end
+
+end

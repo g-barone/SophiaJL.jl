@@ -7,4 +7,5 @@ using Test
     include("test_data.jl")
     include("test_types.jl")
     include("test_math.jl")
+    include("test_crossection.jl")
 end
