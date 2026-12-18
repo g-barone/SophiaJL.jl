@@ -7,10 +7,10 @@ Formato dos arquivos (4 colunas):  l0  ndir  x[GeV]  sigma[ub]
 """
 import sys
 from pathlib import Path
-import numpy as np
-import matplotlib
+import numpy as np # type: ignore
+import matplotlib # type: ignore
 matplotlib.use("Agg")           # remova esta linha para abrir janela interativa
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt # type: ignore
 
 fort_file = sys.argv[1] if len(sys.argv) > 1 else "ref_crossection_fortran.dat"
 jul_file  = sys.argv[2] if len(sys.argv) > 2 else "crossection_julia_all.dat"

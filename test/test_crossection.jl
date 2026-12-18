@@ -89,4 +89,30 @@ using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twobac
         @test crossection(10.0, 12, 13) > 0 && crossection(10.0, 11, 14) > 0
     end
 
+
+    @testset "6. Grade completa Fortran" begin
+        ref = joinpath(@__DIR__, "math_cross_tests", "crossection_validation",
+                    "results", "ref_crossection_fortran.dat")
+        maxrel = 0.0; nzero = 0; n = 0; nskip = 0
+        for line in eachline(ref)
+            isempty(strip(line)) && continue
+            c = split(line)
+            l0 = parse(Int, c[1]); ndir = parse(Int, c[2])
+            x = parse(Float64, c[3]); σf = parse(Float64, c[4])
+            if ndir >= 11 && x > 10.0      # Fortran: valor retido, indefinido
+                nskip += 1; continue
+            end
+            σj = crossection(x, ndir, l0)
+            n += 1
+            (σf == 0) != (σj == 0) && (nzero += 1)
+            σf != 0 && (maxrel = max(maxrel, abs(σj - σf) / abs(σf)))
+
+        end
+
+        @test n + nskip == 16040
+        @test nzero == 0
+        @test maxrel < 1e-12
+        
+        end
+
 end

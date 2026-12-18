@@ -1,10 +1,15 @@
 module SophiaJL
 
 # Write your package code here.
+
+# Estruturas e dados
 include("data.jl")
 include("types.jl")
+
+# Matemática e física
 include("math.jl")
 include("crossection.jl")
+include("sampling.jl")
 
 export PhotonField, BlackbodyField, PowerLawField
 export Event, ResonanceProps, EventState, SimulationConfig
