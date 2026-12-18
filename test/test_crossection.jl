@@ -91,7 +91,7 @@ using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twobac
 
 
     @testset "6. Grade completa Fortran" begin
-        ref = joinpath(@__DIR__, "math_cross_tests", "crossection_validation",
+        ref = joinpath(@__DIR__, "math_tests", "crossection_validation",
                     "results", "ref_crossection_fortran.dat")
         maxrel = 0.0; nzero = 0; n = 0; nskip = 0
         for line in eachline(ref)
