@@ -69,12 +69,24 @@ using SophiaJL: ResonanceProps, initial, breitwigner, pl, ef, singleback, twobac
     @testset "4. Referências numéricas do Fortran" begin
         # Valores de eventgen.f, com INITIAL(nl0) chamado antes de cada núcleon.
         # As diferenças pequenas são comparadas com tolerância, não bit a bit.
-        @test isapprox(crossection(0.34, 1, 13), 427.23627342228292; rtol = 1e-6, atol = 1e-10)
-        @test isapprox(crossection(0.34, 11, 13), 408.62193102157551; rtol = 1e-6, atol = 1e-10)
-        @test isapprox(crossection(1.5, 3, 13), 155.08735157250709; rtol = 1e-6, atol = 1e-10)
-        @test isapprox(crossection(0.34, 4, 13), 79.993800791533374; rtol = 1e-6, atol = 1e-10)
-        @test isapprox(crossection(1.5, 3, 14), 138.49865093889483; rtol = 1e-6, atol = 1e-10)
-        @test isapprox(crossection(5.0, 11, 14), 0.022488573307554556; rtol = 1e-6, atol = 1e-10)
+        @test isapprox(crossection(0.34, 1, 13), 427.23630340654864; rtol = 1e-12, atol = 1e-10)
+        @test isapprox(crossection(0.34, 11, 13), 408.62195883967757; rtol = 1e-12, atol = 1e-10)
+        @test isapprox(crossection(1.5, 3, 13), 155.08735282237586; rtol = 1e-12, atol = 1e-10)
+        @test isapprox(crossection(0.34, 4, 13), 79.993800791533374; rtol = 1e-12, atol = 1e-10)
+        @test isapprox(crossection(1.5, 3, 14), 138.49865163370987; rtol = 1e-12, atol = 1e-10)
+        @test isapprox(crossection(5.0, 11, 14), 0.022488574475566261; rtol = 1e-12, atol = 1e-10)
+    end
+
+    @testset "5. Modos de ressonância individual acima de 10 GeV" begin
+        # O Fortran (eventgen.f) não define ndir >= 11 para x > 10 GeV: devolve o valor
+        # retido da chamada anterior. Em processo limpo dá 0, e o Julia também.
+        for nl0 in (13, 14), ndir in 11:19, x in (10.0001, 12.0, 20.0, 1e3, 1e4)
+            @test crossection(x, ndir, nl0) == 0.0
+        end
+        # Em x = 10 o bloco ainda é avaliado: referência Fortran com
+        # -fdefault-real-8 -fdefault-double-8 (idêntica bit a bit no Julia).
+        @test isapprox(crossection(10.0, 11, 13), 4.4188543382399290e-3; rtol = 1e-12)
+        @test crossection(10.0, 12, 13) > 0 && crossection(10.0, 11, 14) > 0
     end
 
 end

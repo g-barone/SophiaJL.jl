@@ -18,9 +18,7 @@ Isso evita depender de estado global compartilhado entre simulações. As tabela
 estáticas são principalmente tuplas; o estado que precisa mudar é armazenado em
 estruturas mutáveis ou em vetores próprios de cada instância.
 
-> Em Julia, `const` impede que uma variável global seja reassociada, mas não
-> torna imutável o conteúdo de um vetor ou matriz. Use cópias mutáveis para
-> dados que uma execução precisa alterar.
+> Em Julia, `const` impede que uma variável global seja reassociada, mas não torna imutável o conteúdo de um vetor ou matriz. Use cópias mutáveis para dados que uma execução precisa alterar.
 
 ## Dados de inicialização
 
@@ -114,21 +112,61 @@ casos numéricos selecionados comparados com o Fortran.
 
 Os valores de referência foram gerados por um driver Fortran que chama
 `INITIAL(L0)` antes de `crossection(x, ndir, L0)`. Os testes comparam os
-resultados em μb usando `rtol = 1e-6` e `atol = 1e-10`. A comparação usa valores
+resultados em μb usando `rtol = 1e-12` e `atol = 1e-10`. A comparação usa valores
 fixos no teste; `Pkg.test()` não precisa compilar nem executar o programa
 Fortran.
 
 | `L0` | `x` [GeV] | `ndir` | Referência Fortran [μb] |
 | ---: | ---: | ---: | ---: |
-| 13 (próton) | 0.34 | 1 | 427.23627342228292 |
-| 13 (próton) | 0.34 | 11 | 408.62193102157551 |
-| 13 (próton) | 1.50 | 3 | 155.08735157250709 |
-| 14 (nêutron) | 1.50 | 3 | 138.49865093889483 |
+| 13 (próton) | 0.34 | 1 | 427.23630340654864 |
+| 13 (próton) | 0.34 | 11 | 408.62195883967757 |
+| 13 (próton) | 1.50 | 3 | 155.08735282237586 |
+| 14 (nêutron) | 1.50 | 3 | 138.49865163370987 |
 
 Os resultados Julia e Fortran não são idênticos bit a bit, mas os casos
 selecionados concordam dentro da tolerância indicada. Isso valida apenas esses
 pontos e modos; não demonstra equivalência completa da simulação nem substitui
 comparações adicionais em outras energias.
+
+### Modos de ressonância acima de 10 GeV
+
+!!! warning "Modos `ndir ≥ 11` acima de 10 GeV"
+    No Fortran original, `CROSSECTION(x, ndir, nl0)` com `ndir ≥ 11` e `x > 10`
+    GeV não tem um resultado definido pelo cálculo: a rotina retorna o valor de
+    `sig_res` retido da última chamada com `x ≤ 10`. Em um processo recém-iniciado,
+    o driver testado retornou 0 para `CROSSECTION(20, 11, 13)`; depois de uma
+    chamada em `x = 10`, retornou `4.4188543382399290E-03`. A implementação Julia
+    não depende do histórico de chamadas e retorna 0 acima de 10 GeV. Para
+    comparações de equivalência numérica, exclua esses pontos para `ndir ≥ 11`.
+
+Os três experimentos em `test/math_cross_tests/crossection_validation/`
+investigam esse comportamento:
+
+1. `ref_crossection.f`, comparado com a grade produzida por
+   `ref_crossection.jl`, percorre `x` em ordem crescente para cada `ndir`.
+   O relatório `results/relatorio_crossection.txt` mostra concordância até a
+   precisão de máquina para `ndir = 0:10`. Para `ndir ≥ 11`, registra 200
+   divergências zero/não zero em cada combinação de núcleon e modo afetada,
+   todas nas energias acima de 10 GeV. São pontos de diagnóstico do estado
+   retido, não diferenças físicas válidas. A grade inclui esses pontos para
+   tornar o problema visível; eles devem ser excluídos da comparação numérica.
+2. `ref_crossection_x_gt_10.f` chama `INITIAL(13)` e, sem uma chamada anterior
+   em `x ≤ 10`, calcula `CROSSECTION(20, 11, 13)`. O resultado registrado em
+   `results/sigma_x_gt_10.txt` é zero.
+3. `ref_crossection_inicialized.f` faz, no mesmo processo, as chamadas em
+   `x = 20`, `x = 10` e novamente `x = 20`. Em
+   `results/sigma_initialized.txt`, os resultados são, respectivamente, zero,
+   `4.4188543382399290E-03` e `4.4188543382399290E-03`. Isso mostra diretamente
+   que o valor não nulo observado na grade depende do histórico e da ordem das
+   chamadas, não de uma seção de choque física acima do limite.
+
+Em `eventgen.f`, `sig_res` é preservado por `SAVE` e preenchido durante o
+cálculo das ressonâncias para `x ≤ 10`. Para `x > 10`, o fluxo pula esse cálculo,
+mas os modos `ndir = 11:19` ainda retornam `sig_res(ndir - 10)`. Assim, uma
+chamada anterior pode deixar um valor antigo disponível. O conjunto
+`5. Modos de ressonância individual acima de 10 GeV` em
+`test/test_crossection.jl` verifica que Julia retorna zero acima do limite e
+confere valores de referência no próprio limite `x = 10`.
 
 ### Gerar a grade de referência
 
