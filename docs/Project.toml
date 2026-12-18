@@ -4,3 +4,6 @@ SophiaJL = "5ea31168-2721-4105-811d-28d3392a1e07"
 
 [sources]
 SophiaJL = {path = ".."}
+
+[compat]
+Documenter = "1.20.0"
