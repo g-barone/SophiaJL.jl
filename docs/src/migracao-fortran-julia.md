@@ -106,7 +106,9 @@ Os testes em `test/test_data.jl` verificam dimensões e integridade de tabelas e
 ponteiros; `test/test_types.jl` cobre construtores e isolamento do estado;
 `test/test_math.jl` cobre as rotinas matemáticas; e `test/test_crossection.jl`
 cobre as funções auxiliares, limiares, modos de `ndir`, entradas inválidas e
-casos numéricos selecionados comparados com o Fortran.
+casos numéricos selecionados comparados com o Fortran. `test/test_sampling.jl`
+cobre funções auxiliares e o comportamento dos amostradores `sample_eps` e
+`sample_s`, incluindo casos de limiar e verificações estatísticas.
 
 ### Comparação numérica de `crossection`
 
@@ -224,18 +226,85 @@ reproduzir a figura, mantenha também o script que lê as grades e gera o gráfi
 Os arquivos de dados temporários em `/tmp` e a imagem exportada não substituem
 esse script.
 
+### Portagem de `sampling.f` para `sampling.jl`
+
+[`src/sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/sampling.jl) porta as rotinas Fortran de
+amostragem de energia de fótons e de `s` no centro de momento. O código Julia
+separa o estado que no Fortran era compartilhado por `COMMON`: `SimulationConfig`
+guarda `l0`, `e0` e o tipo de campo; `BlackbodyField` e `PowerLawField`
+representam os espectros; e `ResonanceProps` é passado às funções que calculam
+as seções de choque. Os amostradores aceitam um `AbstractRNG` explícito para
+reprodutibilidade ou usam o gerador padrão.
+
+| Fortran (`sampling.f`) | Julia (`sampling.jl`) | Responsabilidade |
+| --- | --- | --- |
+| `PHOTD` | `photd` | Densidade espectral do corpo negro. |
+| `PROBINT_PL` | `probint_pl` | Integral analítica de uma lei de potência. |
+| `FUNCTS` | `functs` | Peso de `s`, `(s - m_N²) * sigma_Ngamma`. |
+| `PROB_EPSKT` / `PROB_EPSPL` | `prob_epskt` / `prob_epspl` | Densidades não normalizadas usadas na amostragem de fótons. |
+| `SAMPLE_EPS` | `sample_eps` | Amostragem da energia do fóton em eV, despachada pelo tipo de campo. |
+| `SAMPLE_S` | `sample_s` | Amostragem de `s` em GeV² para uma energia de fóton dada em GeV. |
+| `F_EPSPL` | `f_epspl` | Densidade de energia associada ao espectro de lei de potência. |
+
+Para o corpo negro, `sample_eps` aplica o limiar de fotoprodução e usa rejeição
+com a densidade térmica. Para campos de lei de potência, trata leis simples e
+quebradas: divide o domínio nos segmentos definidos pelo limiar, pela quebra do
+espectro e pela escala de energia relevante, escolhe um segmento segundo seu
+peso integrado e amostra por inversão analítica. Quando o limite superior do
+campo fica abaixo do limiar, retorna `0.0`.
+
+`sample_s` usa o peso `(s - m_N²) * sigma_Ngamma`, com `smin = 1.1646 GeV²` e
+`s0 = 10 GeV²`. Para `smax <= s0`, usa rejeição; para `smax > s0`, escolhe entre
+rejeição e inversão analítica conforme os pesos integrados dos intervalos. A
+cauda de inversão usa expoente `beta = 2.04`. Quando `smax - smin <= 1e-8`, usa
+o ramo limite que retorna um valor uniforme em um intervalo de largura
+`1e-6 GeV²`.
+
+#### Testes unitários e estatísticos de Julia
+
+[`test/test_sampling.jl`](../../test/test_sampling.jl) valida a implementação
+Julia sem comparar amostras individuais com o Fortran. Ele é incluído por
+`test/runtests.jl`, portanto também é executado por `Pkg.test()`. Para rodar
+somente esse arquivo:
+
+```bash
+cd ~/SophiaJL
+julia --project=. test/test_sampling.jl
+```
+
+Os seis grupos de testes cobrem:
+
+1. `photd`, `probint_pl`, `functs` e `f_epspl`, incluindo valores fora do
+   domínio físico, limites térmicos e as duas partes da lei quebrada.
+2. `sample_eps` para corpo negro: retorno zero abaixo do limiar e amostras
+   reproduzíveis com o mesmo gerador explícito acima do limiar.
+3. `sample_eps` para leis de potência simples e quebradas: amostras dentro dos
+   limites e retorno zero quando todo o campo fica abaixo do limiar.
+4. `sample_s` nos regimes de rejeição e de inversão: limites do suporte e
+   presença de amostras acima de `s0` no caso de alta energia.
+5. O ramo limite de `sample_s`, exatamente no limiar e ligeiramente acima,
+   incluindo intervalo e média compatíveis com a pequena distribuição uniforme.
+6. Checagens estatísticas com 20.000 amostras: média e quartis da lei simples,
+   fração abaixo da quebra na lei quebrada, razão entre regiões de pico e cauda
+   no regime de rejeição e mediana da CDF de inversão analítica.
+
+Esses testes verificam propriedades selecionadas da implementação Julia; não
+demonstram equivalência completa com o Fortran. A comparação empírica entre as
+duas linguagens, com quatro conjuntos de 100.000 amostras, está descrita na
+seção seguinte.
+
 ### Validação estatística de `sample_eps` e `sample_s`
 
 Os drivers em
-[`test/sampling_tests/stat_test/`](../../test/sampling_tests/stat_test/)
+[`test/sampling_tests/stat_test/`](https://github.com/barone/SophiaJL.jl/tree/main/test/sampling_tests/stat_test)
 comparam as distribuições produzidas pelos amostradores Fortran e Julia. O
-[`test_sampling_stat.f`](../../test/sampling_tests/stat_test/test_sampling_stat.f)
+[`test_sampling_stat.f`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/test_sampling_stat.f)
 gera as amostras Fortran,
-[`test_sampling_stat_julia.jl`](../../test/sampling_tests/stat_test/test_sampling_stat_julia.jl)
+[`test_sampling_stat_julia.jl`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/test_sampling_stat_julia.jl)
 gera as amostras Julia e
-[`compare_stat.py`](../../test/sampling_tests/stat_test/compare_stat.py)
+[`compare_stat.py`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/compare_stat.py)
 compara os pares e grava
-[`comparison_stat.txt`](../../test/sampling_tests/stat_test/comparison_stat.txt).
+[`comparison_stat.txt`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/comparison_stat.txt).
 Cada amostra é gravada como um valor por linha. Os arquivos `fortran_*.txt` e
 `julia_*.txt` contêm os dados brutos de cada implementação.
 
@@ -254,7 +323,7 @@ Cada cenário gera `N = 100000` amostras. As duas implementações usam `L0 = 13
 
 `sample_s` amostra `s` segundo uma distribuição proporcional a
 `(s - m_N²) * sigma_Ngamma`, conforme a função `functs` de `sampling.f` e sua
-implementação em [`src/sampling.jl`](../../src/sampling.jl). Os valores de
+implementação em [`src/sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/sampling.jl). Os valores de
 `eps` desse teste são fixos: ele não compara a distribuição de `sample_s` para
 uma faixa de energias de fóton.
 
@@ -348,7 +417,7 @@ no cenário misto.
 As quadraturas usadas para calcular as integrais não parecem ser a causa dessa
 diferença: o `GAUSS` Fortran contém oito nós positivos e avalia cada um junto à
 sua imagem simétrica (16 avaliações), como a quadratura
-[`gauss_legendre_16`](../../src/math.jl) da Julia, embora o comentário antigo
+[`src/math.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/math.jl) da Julia, embora o comentário antigo
 no Fortran a chame de “8 points”.
 
 ## Próximas etapas da migração
