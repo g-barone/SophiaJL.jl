@@ -262,7 +262,7 @@ o ramo limite que retorna um valor uniforme em um intervalo de largura
 
 #### Testes unitários e estatísticos de Julia
 
-[`test/test_sampling.jl`](../../test/test_sampling.jl) valida a implementação
+[`test/test_sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/test/test_sampling.jl) valida a implementação
 Julia sem comparar amostras individuais com o Fortran. Ele é incluído por
 `test/runtests.jl`, portanto também é executado por `Pkg.test()`. Para rodar
 somente esse arquivo:
