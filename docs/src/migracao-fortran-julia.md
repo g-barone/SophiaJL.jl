@@ -304,9 +304,92 @@ julia --project=. test/sampling_tests/stat_test/test_sampling_stat_julia.jl
 python3 test/sampling_tests/stat_test/compare_stat.py
 ```
 
+### Diagnóstico de `sample_s` com Fortran corrigido
+
+Durante a análise da rotina `sample_s`, foi identificada uma inconsistência no intervalo de proposta utilizado pelo método de rejeição na implementação original em Fortran. No regime misto, em que `s_min < s_0 < s_max`, a amostragem por rejeição deve ser realizada apenas no intervalo inferior, `[s_min, s_0]`, enquanto a região acima é tratada pelo método de inversão analítica. Entretanto, a implementação original utilizava todo o intervalo para gerar as propostas da rejeição.
+
+Para corrigir essa inconsistência, o limite superior do intervalo de proposta foi redefinido como `s_hi = min(s_max, s_0)`, de modo que a geração dos candidatos passou a ser realizada no intervalo adequado, sem interferir no tratamento da região de maior energia.
+
+A correção foi testada em `SOPHIA_F77/sampling_fix.f`, usando o driver
+`SOPHIA_F77/test_ramo_misto_sample_s.f`. Para reproduzir as quatro amostras
+Fortran corrigidas:
+
+```bash
+mkdir -p ~/stat_fix
+cd ~/stat_fix
+gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
+  ~/SOPHIA_F77/test_ramo_misto_sample_s.f \
+  ~/SOPHIA_F77/eventgen.f ~/SOPHIA_F77/sampling_fix.f \
+  ~/SOPHIA_F77/inpoutput.f ~/SOPHIA_F77/jetset74dp.f \
+  ~/SOPHIA_F77/rndm.f \
+  -o test_test_ramo_misto
+./test_test_ramo_misto
+```
+
+O driver gera 100.000 valores por arquivo:
+`fortran_eps_bb_misto.txt`, `fortran_eps_pl_misto.txt`,
+`fortran_s_rej_misto.txt` e `fortran_s_mix_misto.txt`. Para compará-los com as
+amostras Julia já geradas (`julia_eps_bb.txt`, `julia_eps_pl.txt`,
+`julia_s_rej.txt` e `julia_s_mix.txt`), copie os quatro arquivos Fortran para
+a pasta de testes e execute o comparador específico:
+
+```bash
+cp -v ~/stat_fix/fortran_*_misto.txt \
+  ~/SophiaJL/test/sampling_tests/stat_test/
+cd ~/SophiaJL/test/sampling_tests/stat_test
+python3 compare_stat_misto.py
+```
+
+`compare_stat_misto.py` grava o relatório em `comparison_stat_misto.txt`.
+Reexecutar o driver sobrescreve os quatro arquivos em `~/stat_fix`; o comando
+`cp` também substitui cópias anteriores com os mesmos nomes em `stat_test`.
+
+Após a correção, foram comparadas `10^5` amostras Fortran com outras `10^5`
+amostras Julia, utilizando os mesmos parâmetros físicos para o cenário misto.
+
+As estatísticas descritivas obtidas para as duas implementações são apresentadas abaixo:
+
+| Estatística | Fortran corrigido | Julia |
+| --- | ---: | ---: |
+| Número de amostras | 100.000 | 100.000 |
+| Média | 268.585505 | 269.022227 |
+| Desvio-padrão | 93.732798 | 94.001253 |
+| Mediana | 284.855921 | 285.695694 |
+| Mínimo | 1.6098 | 2.0596 |
+| Máximo | 400.88 | 400.88 |
+
+A comparação dos quantis também apresentou boa concordância:
+
+| Quantil | Diferença relativa |
+| --- | ---: |
+| 1% | 1.8415% |
+| 5% | 0.6339% |
+| 10% | 0.2989% |
+| 25% | 0.0987% |
+| 50% | 0.2948% |
+| 75% | 0.2808% |
+| 90% | 0.0500% |
+| 95% | 0.0411% |
+| 99% | 0.0012% |
+
+Os testes estatísticos também indicaram concordância entre as distribuições:
+
+| Teste | Estatística | Graus de liberdade | Valor de p |
+| --- | ---: | ---: | ---: |
+| Kolmogorov–Smirnov (KS) | 0.00513 | — | 0.14337 |
+| Qui-quadrado | 51.96 | 48 | 0.32222 |
+
+Em ambos os testes, não foram encontradas evidências estatísticas suficientes para rejeitar a hipótese de que as amostras provêm da mesma distribuição.
+
+A partir desses resultados, adotamos como referência o comportamento da rotina Fortran com o intervalo de proposta corrigido. A concordância observada indica que a implementação Julia reproduz adequadamente esse comportamento no regime misto, enquanto a versão original do Fortran não deve ser utilizada como referência direta para esse cenário, devido à inconsistência identificada no intervalo de proposta.
+
+Conclusão: a implementação Julia foi validada estatisticamente em relação à versão corrigida da rotina Fortran para o cenário misto. Essa comparação também estabelece a versão corrigida como referência para as próximas etapas de validação da migração.
+
+Observação metodológica: os testes não demonstram equivalência matemática entre as distribuições; indicam apenas que, para os parâmetros e o tamanho amostral utilizados, não foram detectadas diferenças estatisticamente significativas. Para uma validação mais abrangente, ainda é interessante investigar outros valores de `s_max`, especialmente nas proximidades da transição `s_max = s_0`.
+
 ---
 
 ## Próximas etapas da migração
 
-1. Regenerar as amostras Fortran com o intervalo de proposta corrigido em `sampling.f` (`s_hi = min(smax, s0)`) e repetir a comparação do cenário misto para decidir definitivamente qual comportamento deve ser referência.
+1. Avaliar a incorporação da correção validada em `SOPHIA_F77/sampling_fix.f` na implementação canônica `SOPHIA_F77/sampling.f` e ampliar a validação para valores de `s_max` próximos à transição `s_max = s_0`.
 2. Avançar para outras rotinas de cálculo e geração de eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e passando os dados necessários por `SimulationConfig`, `EventState` ou argumentos explícitos.
