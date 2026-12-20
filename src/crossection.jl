@@ -143,6 +143,16 @@ Valores de `ndir`:
 Requer `x` finito e não negativo, `nl0` igual a `13` (próton) ou `14`
 (nêutron), e `ndir` no intervalo `0:19`. Caso contrário, lança
 `ArgumentError`.
+
+
+# Limites de energia
+
+Para `x > 10 GeV`, os termos de ressonância e canal direto são zero:
+
+- `ndir ≥ 11` (seção de choque individual de ressonância) retorna
+  `0.0` quando `x > 10 GeV`;
+- os canais `res` (ressonâncias) e `dir` (canal direto) só contribuem
+  para `x ≤ 10 GeV`.
 """
 function crossection(
     x::Real,

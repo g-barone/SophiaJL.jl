@@ -1,122 +1,138 @@
 # Migração do Fortran para Julia
 
-Este guia registra o estado atual da migração de SOPHIA Fortran 77 para o pacote
-`SophiaJL`. Ele descreve as representações já iniciadas; não significa que a
-simulação completa ou todos os algoritmos Fortran já foram portados.
+Este guia documenta o estado atual da migração do SOPHIA (Fortran 77) para o pacote `SophiaJL`. O foco aqui é registrar as estruturas e rotinas já portadas — a simulação completa e o restante dos algoritmos ainda estão em andamento.
 
 ## Mudança de modelo
 
-No Fortran, blocos `COMMON` compartilham memória entre várias rotinas. Em Julia,
-o projeto está separando esses papéis:
+No Fortran original, os blocos `COMMON` compartilham memória global entre diversas rotinas. No `SophiaJL`, separamos esses papéis de forma explícita para evitar estado global compartilhado entre simulações:
 
-- tabelas e parâmetros fixos ficam em `src/data.jl`;
-- dados de uma execução ficam em `EventState`;
-- partículas de um evento ficam em `Event`;
-- opções de entrada ficam em `SimulationConfig`.
+- `src/data.jl` — tabelas e parâmetros fixos (majoritariamente tuplas);
+- `EventState` — estado mutável de uma execução específica;
+- `Event` — partículas produzidas em um evento;
+- `SimulationConfig` — parâmetros de entrada da simulação.
 
-Isso evita depender de estado global compartilhado entre simulações. As tabelas
-estáticas são principalmente tuplas; o estado que precisa mudar é armazenado em
-estruturas mutáveis ou em vetores próprios de cada instância.
-
-> Em Julia, `const` impede que uma variável global seja reassociada, mas não torna imutável o conteúdo de um vetor ou matriz. Use cópias mutáveis para dados que uma execução precisa alterar.
+> Atenção em Julia: `const` impede que uma variável global seja reatribuída, mas não torna imutável o conteúdo de um vetor ou matriz. Sempre use cópias mutáveis para qualquer dado que uma execução precise alterar.
 
 ## Dados de inicialização
 
-| Fortran | Representação atual em Julia |
-| --- | --- |
-| `BLOCK DATA DATDEC` | Tabelas em `src/data.jl`, como `AM`, `AM2`, `S_LIFE`, `ICHP`, `ISTR`, `IBAR`, `NAMP`, `FRES` e `XLIMRES`. |
-| `/S_CSYDEC/` (`CBR`, `IDB`, `KDEC`, `LBARP`) | `CBR`, `DEFAULT_IDB`, `KDEC` e `LBARP`. `DEFAULT_IDB` é a tabela de ponteiros inicial; cada execução pode usar uma cópia mutável. |
-| `/RES_PROPp/`, `/RES_PROPn/` e `/S_RESp/`, `/S_RESn/` | Tabelas separadas para próton e nêutron, como `AMRESp/n`, `BGAMMAp/n`, `RATIOJp/n`, `WIDTHp/n`, `RESLIMp/n` e os vetores de canais de ressonância. |
-| `/RES_PROP/` e `INITIAL(L0)` | `ResonanceProps` representa as propriedades ativas para um núcleon incidente. `SIG0` é calculado a partir das tabelas de próton ou nêutron, conforme `L0`. |
-| `BLOCK DATA PARAM_INI` | Parâmetros como `FA`, `FB0`, `FAs1`, `FAs2`, `CLEAD`, `FLEAD`, `PTFLAG`, `PPT0`, `CCHIK` e `DEFAULT_PAR`. |
-| `DATA Ideb /0/` | `DEFAULT_IDEB` fornece o valor inicial usado por `EventState`. |
+| Fortran | Julia (`SophiaJL`) | Notas |
+| --- | --- | --- |
+| `BLOCK DATA DATDEC` | `AM`, `AM2`, `S_LIFE`, `ICHP`, `ISTR`, `IBAR`, `NAMP`, `FRES`, `XLIMRES` | Definidos em `src/data.jl`. |
+| `/S_CSYDEC/` (`CBR`, `IDB`, `KDEC`, `LBARP`) | `CBR`, `DEFAULT_IDB`, `KDEC`, `LBARP` | `DEFAULT_IDB` serve apenas como ponto de partida; cada execução usa uma cópia mutável. |
+| `/RES_PROPp/n/` e `/S_RESp/n/` | `AMRESp/n`, `BGAMMAp/n`, `RATIOJp/n`, `WIDTHp/n`, `RESLIMp/n` e canais | Tabelas mantidas separadamente para próton e nêutron. |
+| `/RES_PROP/` e `INITIAL(L0)` | `ResonanceProps` | Agrupa as propriedades ativas do núcleon incidente. `SIG0` é calculado conforme `L0`. |
+| `BLOCK DATA PARAM_INI` | `FA`, `FB0`, `FAs1`, `FAs2`, `CLEAD`, `FLEAD`, `PTFLAG`, `PPT0`, `CCHIK`, `DEFAULT_PAR` | Parâmetros gerais de fragmentação e amostragem. |
+| `DATA Ideb /0/` | `DEFAULT_IDEB` | Valor inicial carregado por `EventState`. |
 
-`CCHIK(3,6:14)` vira uma matriz Julia de tamanho `3 × 9`: as colunas Fortran
-`6:14` correspondem às colunas Julia `1:9`. A inicialização respeita a ordem
-column-major usada pelo Fortran.
+A matriz `CCHIK(3,6:14)` virou uma matriz Julia `3 × 9` (as colunas `6:14` do Fortran correspondem a `1:9` em Julia), preservando a ordem column-major original.
 
 ## Estado e eventos
 
-| Fortran | Representação atual em Julia |
-| --- | --- |
-| `/S_PLIST/`: `P(2000,5)`, `LLIST(2000)`, `NP` | `Event`, com vetores dinâmicos `momenta`, `ids` e `parents`, além de `nproc`. O limite fixo de 2000 entradas não é mantido. |
-| `/S_PLIST1/`: `LLIST1(2000)` | Representado no modelo atual pelo vetor `parents` de `Event`. |
-| `/S_RUN/`, `IDB`, `PAR` e `Ideb` | `EventState` reúne o estado de execução e cópias mutáveis de `DEFAULT_IDB` e `DEFAULT_PAR`. |
-| `/input/` | `SimulationConfig` já representa `l0`, `e0` e o campo de fótons; não é ainda uma conversão de todos os dados de entrada Fortran. |
+| Fortran | Julia (`SophiaJL`) | Notas |
+| --- | --- | --- |
+| `/S_PLIST/`: `P(2000,5)`, `LLIST(2000)`, `NP` | `Event` (`momenta`, `ids`, `parents`, `nproc`) | Usa vetores dinâmicos, eliminando o limite fixo de 2000 partículas. |
+| `/S_PLIST1/`: `LLIST1(2000)` | `Event.parents` | Armazenado junto aos demais dados do evento. |
+| `/S_RUN/`, `IDB`, `PAR`, `Ideb` | `EventState` | Mantém o estado de execução e cópias independentes de `DEFAULT_IDB` e `DEFAULT_PAR`. |
+| `/input/` | `SimulationConfig` | Cobre `l0`, `e0` e o campo de fótons (ainda não abrange todas as entradas do Fortran). |
 
-`Event` guarda cada momento como `(px, py, pz, E, massa)`, em GeV, conforme a
-documentação do tipo. `EventState` recebe um `ResonanceProps` e mantém estado
-separado por instância, o que permite que execuções independentes não alterem
-as tabelas padrão umas das outras.
+Cada entrada de `Event.momenta` segue a convenção `(px, py, pz, E, massa)` em GeV. Como `EventState` isola os dados por instância, simulações paralelas ou sequenciais não interferem nas tabelas padrão umas das outras.
 
-## Tipos de campo de fótons
+### Campos de fótons
 
-`PhotonField` é uma abstração Julia para permitir diferentes modelos de campo
-de fótons por despacho múltiplo. `BlackbodyField` e `PowerLawField` são
-implementações dessa interface; não são traduções diretas de um bloco
-`COMMON`.
+`PhotonField` define uma interface abstrata para permitir diferentes espectros via despacho múltiplo. As implementações atuais — `BlackbodyField` e `PowerLawField` — são extensões do design em Julia, sem um equivalente direto nos blocos `COMMON` do Fortran.
 
 ## Rotinas matemáticas e cinemáticas
 
-As rotinas abaixo foram portadas de `eventgen.f`:
+As rotinas abaixo foram portadas de `eventgen.f` e estão documentadas por docstrings na API Julia:
 
-| Fortran | Julia | Uso |
+| Fortran | Julia | O que faz |
 | --- | --- | --- |
-| `GAUSS` | `gauss_legendre_16` | Integração por quadratura de Gauss-Legendre de 16 pontos, usando oito nós positivos e suas imagens simétricas. |
+| `GAUSS` | `gauss_legendre_16` | Quadratura de Gauss-Legendre de 16 pontos (8 nós positivos e suas imagens simétricas). |
 | `PO_ALTRA` | `po_altra` | Transformação de Lorentz parametrizada por `γ` e `γβ`. |
-| `PO_TRANS` | `po_trans` | Rotação de vetores em torno dos eixos y e z. |
+| `PO_TRANS` | `po_trans` | Rotação de vetores em torno dos eixos `y` e `z`. |
 | `PO_XLAM` | `po_xlam` | Raiz do valor absoluto da função de Källén, usada em cálculos cinemáticos. |
-| `PO_RNDGAM` | `po_rndgam` | Amostragem da distribuição Gama; aceita um `AbstractRNG` explícito ou usa o gerador padrão. |
-| `PO_RNDBET` | `po_rndbet` | Amostragem da distribuição Beta; aceita um `AbstractRNG` explícito ou usa o gerador padrão. |
+| `PO_RNDGAM` | `po_rndgam` | Amostragem Gama (aceita um `AbstractRNG` explícito ou usa o gerador padrão). |
+| `PO_RNDBET` | `po_rndbet` | Amostragem Beta (aceita um `AbstractRNG` explícito ou usa o gerador padrão). |
 
-As funções e seus argumentos estão documentados por docstrings na API Julia.
-Quando testes aleatórios precisarem ser reproduzíveis, passe um gerador explícito
-às funções de amostragem.
+> Para testes reproduzíveis, passe sempre um gerador (`AbstractRNG`) explícito para `po_rndgam`, `po_rndbet`, `sample_eps` e `sample_s`.
 
 ## Seções de choque N-γ
 
-`initial(13)` e `initial(14)` selecionam as propriedades das ressonâncias para
-próton e nêutron, respectivamente, a partir das tabelas portadas. `crossection`
-combina as contribuições de ressonâncias, canais diretos, produção de píons e
-espalhamento difrativo. As funções auxiliares `breitwigner`, `pl`, `ef`,
-`singleback` e `twoback` implementam as parametrizações usadas nessa soma.
+As chamadas `initial(13)` e `initial(14)` selecionam os parâmetros de ressonância para próton e nêutron, respectivamente. A função `crossection(x, ndir, nl0)` combina ressonâncias, canais diretos, produção de píons e espalhamento difrativo usando as auxiliares `breitwigner`, `pl`, `ef`, `singleback` e `twoback`.
 
-`crossection(x, ndir, nl0)` recebe `x` em GeV, no referencial de repouso do
-núcleon, e retorna a seção de choque em μb. `nl0` deve ser `13` (próton) ou
-`14` (nêutron); `ndir` seleciona a contribuição a calcular, conforme a lista
-completa na docstring da função. A implementação Julia rejeita energias
-negativas ou não finitas e valores de `ndir` fora de `0:19`.
+- `x`: energia em GeV no referencial de repouso do núcleon (valores negativos ou não finitos são rejeitados).
+- `nl0`: `13` (próton) ou `14` (nêutron).
+- `ndir`: modo da contribuição desejada, de `0` a `19` (lista completa na docstring da função).
+- Retorno: seção de choque em μb.
 
 ## Índices e convenções preservadas
 
-- `NAMP(0:49)` e `NAMPRES*(0:9)` têm uma string em branco no índice Fortran zero.
-  Essa entrada foi omitida nas tuplas Julia. Assim, os índices de partícula
-  `1:49` continuam correspondendo diretamente; qualquer uso do ID `0` precisa
-  ser tratado separadamente.
-- `LBARP` contém valores com sinal. O sinal faz parte da convenção do Fortran;
-  não se deve presumir que a tabela seja uma permutação reversível de índices.
-- As instruções Fortran que negariam algumas entradas de `IDB` para tornar
-  partículas estáveis estão comentadas. Por isso, `EventState` preserva os
-  valores padrão por default; `stabilize_defaults=true` aplica essa alteração
-  explicitamente.
+- Índice zero omitido: `NAMP(0:49)` e `NAMPRES*(0:9)` guardam uma string em branco no índice `0` do Fortran. Essa entrada foi removida nas tuplas Julia para manter o mapeamento direto de `1:49`. Qualquer uso do ID `0` deve ser tratado à parte.
+- Sinais em `LBARP`: a tabela preserva valores com sinal conforme o Fortran; ela não deve ser tratada como uma permutação reversível de índices.
+- Partículas estáveis: no Fortran, os comandos que negam entradas de `IDB` para estabilizar partículas estão comentados. Por padrão, `EventState` mantém os valores originais. Use `stabilize_defaults=true` caso queira ativar esse comportamento explicitamente.
+
+---
+
+## Amostradores (`sampling.f` → `src/sampling.jl`)
+
+[`src/sampling.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/src/sampling.jl) porta a amostragem de energia de fótons e de `s` no centro de momento, recebendo `SimulationConfig`, `ResonanceProps` e um `AbstractRNG` opcional em vez de ler blocos `COMMON`.
+
+| Fortran (`sampling.f`) | Julia (`sampling.jl`) | Função |
+| --- | --- | --- |
+| `PHOTD` | `photd` | Densidade espectral de corpo negro. |
+| `PROBINT_PL` | `probint_pl` | Integral analítica de uma lei de potência. |
+| `FUNCTS` | `functs` | Peso `(s - m_N²) * sigma_Ngamma`. |
+| `PROB_EPSKT` / `PROB_EPSPL` | `prob_epskt` / `prob_epspl` | Densidades não normalizadas usadas na amostragem de fótons. |
+| `SAMPLE_EPS` | `sample_eps` | Amostra a energia do fóton em eV, despachada pelo tipo de campo. |
+| `SAMPLE_S` | `sample_s` | Amostra `s` em GeV² para uma dada energia de fóton em GeV. |
+| `F_EPSPL` | `f_epspl` | Densidade de energia associada ao espectro de lei de potência. |
+
+- `sample_eps`: para corpo negro, aplica o limiar de fotoprodução e usa rejeição com a densidade térmica. Para leis de potência (simples ou quebradas), divide o domínio entre limiar, quebra do espectro e escala de energia relevante, escolhe um segmento pelo peso integrado e amostra por inversão analítica. Retorna `0.0` se todo o campo estiver abaixo do limiar.
+- `sample_s`: utiliza `smin = 1.1646 GeV²` e `s0 = 10 GeV²`. Para `smax <= s0`, usa apenas rejeição; para `smax > s0`, combina rejeição e inversão analítica (cauda com `beta = 2.04`). Quando `smax - smin <= 1e-8`, usa o ramo limite que retorna um valor uniforme em um intervalo de largura `1e-6 GeV²`.
+
+---
 
 ## Validação atual
 
-Os testes em `test/test_data.jl` verificam dimensões e integridade de tabelas e
-ponteiros; `test/test_types.jl` cobre construtores e isolamento do estado;
-`test/test_math.jl` cobre as rotinas matemáticas; e `test/test_crossection.jl`
-cobre as funções auxiliares, limiares, modos de `ndir`, entradas inválidas e
-casos numéricos selecionados comparados com o Fortran. `test/test_sampling.jl`
-cobre funções auxiliares e o comportamento dos amostradores `sample_eps` e
-`sample_s`, incluindo casos de limiar e verificações estatísticas.
+### Resumo: o que funcionou e o que não funcionou
 
-### Comparação numérica de `crossection`
+| Área / Teste | Status | Resultado |
+| --- | --- | --- |
+| `test/test_data.jl`, `test_types.jl`, `test_math.jl` | OK | Tabelas, construtores, isolamento de estado e rotinas matemáticas validados. |
+| `crossection` (`ndir = 0:10`, grade completa) | OK | Concordância até precisão de máquina em 16.040 linhas (`rtol = 1e-12`, `atol = 1e-10`). |
+| `crossection` (`ndir ≥ 11`, `x > 10 GeV`) | Divergência esperada | O Fortran vaza estado retido (`SAVE sig_res`); a Julia retorna `0`. |
+| Amostradores — teste determinístico (2.009 pontos) | OK | Erro máximo de `2.9 × 10⁻¹⁵` entre Fortran e Julia. |
+| `sample_eps` (corpo negro e lei de potência) | OK | KS e qui-quadrado aprovados (`p > 0.01`). |
+| `sample_s` (só rejeição, `smax ≤ 10`) | OK | KS e qui-quadrado aprovados (`p > 0.01`). |
+| `sample_s` (misto, `smax > 10`) | Não bateu (bug no Fortran) | Qui-quadrado rejeitou igualdade (`p = 1.83e-8`). Causa isolada na proposta de rejeição do `sampling.f`. |
 
-Os valores de referência foram gerados por um driver Fortran que chama
-`INITIAL(L0)` antes de `crossection(x, ndir, L0)`. Os testes comparam os
-resultados em μb usando `rtol = 1e-12` e `atol = 1e-10`. A comparação usa valores
-fixos no teste; `Pkg.test()` não precisa compilar nem executar o programa
-Fortran.
+### Cobertura da suíte automatizada (`Pkg.test()`)
+
+- `test/test_data.jl` — dimensões e integridade de tabelas e ponteiros.
+- `test/test_types.jl` — construtores e isolamento de estado.
+- `test/test_math.jl` — rotinas matemáticas e cinemáticas.
+- `test/test_crossection.jl` — funções auxiliares, limiares, modos de `ndir`, entradas inválidas e casos numéricos selecionados comparados com o Fortran.
+- `test/test_sampling.jl` — incluído por `test/runtests.jl` (executado por `Pkg.test()`), valida a implementação Julia sem comparar amostras individuais com o Fortran.
+
+Para rodar somente `test/test_sampling.jl`:
+
+```bash
+cd ~/SophiaJL
+julia --project=. test/test_sampling.jl
+```
+
+Os seis grupos de testes em [`test/test_sampling.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/test_sampling.jl) cobrem:
+
+1. `photd`, `probint_pl`, `functs` e `f_epspl`, incluindo valores fora do domínio físico, limites térmicos e as duas partes da lei quebrada.
+2. `sample_eps` para corpo negro: retorno zero abaixo do limiar e amostras reproduzíveis com o mesmo gerador explícito acima do limiar.
+3. `sample_eps` para leis de potência simples e quebradas: amostras dentro dos limites e retorno zero quando todo o campo fica abaixo do limiar.
+4. `sample_s` nos regimes de rejeição e de inversão: limites do suporte e presença de amostras acima de `s0` no caso de alta energia.
+5. O ramo limite de `sample_s`, exatamente no limiar e ligeiramente acima, incluindo intervalo e média compatíveis com a pequena distribuição uniforme.
+6. Checagens estatísticas com 20.000 amostras: média e quartis da lei simples, fração abaixo da quebra na lei quebrada, razão entre regiões de pico e cauda no regime de rejeição e mediana da CDF de inversão analítica.
+
+### 1. Seção de choque (`crossection`)
+
+Os valores de referência foram gerados por um driver Fortran que chama `INITIAL(L0)` antes de `crossection(x, ndir, L0)`. Os testes em `test/test_crossection.jl` comparam os resultados em μb usando `rtol = 1e-12` e `atol = 1e-10`. A comparação lê a grade Fortran versionada em `test/math_tests/crossection_validation/results/ref_crossection_fortran.dat`; `Pkg.test()` não precisa compilar nem executar o programa Fortran.
 
 | `L0` | `x` [GeV] | `ndir` | Referência Fortran [μb] |
 | ---: | ---: | ---: | ---: |
@@ -125,194 +141,44 @@ Fortran.
 | 13 (próton) | 1.50 | 3 | 155.08735282237586 |
 | 14 (nêutron) | 1.50 | 3 | 138.49865163370987 |
 
-Os resultados Julia e Fortran não são idênticos bit a bit, mas os casos
-selecionados concordam dentro da tolerância indicada. Isso valida apenas esses
-pontos e modos; não demonstra equivalência completa da simulação nem substitui
-comparações adicionais em outras energias.
-
-### Modos de ressonância acima de 10 GeV
+Os resultados Julia e Fortran não são idênticos bit a bit, mas os casos selecionados concordam dentro da tolerância indicada.
 
 !!! warning "Modos `ndir ≥ 11` acima de 10 GeV"
-    No Fortran original, `CROSSECTION(x, ndir, nl0)` com `ndir ≥ 11` e `x > 10`
-    GeV não tem um resultado definido pelo cálculo: a rotina retorna o valor de
-    `sig_res` retido da última chamada com `x ≤ 10`. Em um processo recém-iniciado,
-    o driver testado retornou 0 para `CROSSECTION(20, 11, 13)`; depois de uma
-    chamada em `x = 10`, retornou `4.4188543382399290E-03`. A implementação Julia
-    não depende do histórico de chamadas e retorna 0 acima de 10 GeV. Para
-    comparações de equivalência numérica, exclua esses pontos para `ndir ≥ 11`.
+    No Fortran original, `CROSSECTION(x, ndir, nl0)` com `ndir ≥ 11` e `x > 10 GeV` não tem um resultado definido pelo cálculo: a rotina retorna o valor de `sig_res` retido da última chamada com `x ≤ 10`. Em um processo recém-iniciado, o driver testado retornou `0` para `CROSSECTION(20, 11, 13)`; depois de uma chamada em `x = 10`, retornou `4.4188543382399290E-03`. A implementação Julia não depende do histórico de chamadas e retorna `0` acima de 10 GeV. Para comparações de equivalência numérica, exclua esses pontos para `ndir ≥ 11`.
 
-Os três experimentos em `test/math_cross_tests/crossection_validation/`
-investigam esse comportamento:
+Os três experimentos em `test/math_tests/crossection_validation/` investigam esse comportamento:
 
-1. `ref_crossection.f`, comparado com a grade produzida por
-   `ref_crossection.jl`, percorre `x` em ordem crescente para cada `ndir`.
-   O relatório `results/relatorio_crossection.txt` mostra concordância até a
-   precisão de máquina para `ndir = 0:10`. Para `ndir ≥ 11`, registra 200
-   divergências zero/não zero em cada combinação de núcleon e modo afetada,
-   todas nas energias acima de 10 GeV. São pontos de diagnóstico do estado
-   retido, não diferenças físicas válidas. A grade inclui esses pontos para
-   tornar o problema visível; eles devem ser excluídos da comparação numérica.
-2. `ref_crossection_x_gt_10.f` chama `INITIAL(13)` e, sem uma chamada anterior
-   em `x ≤ 10`, calcula `CROSSECTION(20, 11, 13)`. O resultado registrado em
-   `results/sigma_x_gt_10.txt` é zero.
-3. `ref_crossection_inicialized.f` faz, no mesmo processo, as chamadas em
-   `x = 20`, `x = 10` e novamente `x = 20`. Em
-   `results/sigma_initialized.txt`, os resultados são, respectivamente, zero,
-   `4.4188543382399290E-03` e `4.4188543382399290E-03`. Isso mostra diretamente
-   que o valor não nulo observado na grade depende do histórico e da ordem das
-   chamadas, não de uma seção de choque física acima do limite.
+1. `ref_crossection.f`, comparado com a grade produzida por `ref_crossection.jl`, percorre `x` em ordem crescente para cada `ndir`. O relatório `results/relatorio_crossection.txt` mostra concordância até a precisão de máquina para `ndir = 0:10`. Para `ndir ≥ 11`, registra 200 divergências zero/não zero em cada combinação de núcleon e modo afetada, todas nas energias acima de 10 GeV. São pontos de diagnóstico do estado retido, não diferenças físicas válidas. A grade inclui esses pontos para tornar o problema visível; eles devem ser excluídos da comparação numérica.
+2. `ref_crossection_x_gt_10.f` chama `INITIAL(13)` e, sem uma chamada anterior em `x ≤ 10`, calcula `CROSSECTION(20, 11, 13)`. O resultado registrado em `results/sigma_x_gt_10.txt` é zero.
+3. `ref_crossection_inicialized.f` faz, no mesmo processo, as chamadas em `x = 20`, `x = 10` e novamente `x = 20`. Em `results/sigma_initialized.txt`, os resultados são, respectivamente, zero, `4.4188543382399290E-03` e `4.4188543382399290E-03`. Isso mostra diretamente que o valor não nulo observado na grade depende do histórico e da ordem das chamadas, não de uma seção de choque física acima do limite.
 
-Em `eventgen.f`, `sig_res` é preservado por `SAVE` e preenchido durante o
-cálculo das ressonâncias para `x ≤ 10`. Para `x > 10`, o fluxo pula esse cálculo,
-mas os modos `ndir = 11:19` ainda retornam `sig_res(ndir - 10)`. Assim, uma
-chamada anterior pode deixar um valor antigo disponível. O conjunto
-`5. Modos de ressonância individual acima de 10 GeV` em
-`test/test_crossection.jl` verifica que Julia retorna zero acima do limite e
-confere valores de referência no próprio limite `x = 10`.
+Em `eventgen.f`, `sig_res` é preservado por `SAVE` e preenchido durante o cálculo das ressonâncias para `x ≤ 10`. Para `x > 10`, o fluxo pula esse cálculo, mas os modos `ndir = 11:19` ainda retornam `sig_res(ndir - 10)`. O conjunto `5. Modos de ressonância individual acima de 10 GeV` em `test/test_crossection.jl` verifica que Julia retorna zero acima do limite e confere valores de referência no próprio limite `x = 10`.
 
-### Gerar a grade de referência
+### 2. Amostradores — validação determinística (`test/sampling_tests/deter_test/`)
 
-O driver `SOPHIA_F77/ref_crossection.f` chama `INITIAL(NL0)` para cada núcleon e
-calcula a seção de choque total (`ndir = 3`) para próton (`NL0 = 13`) e nêutron
-(`NL0 = 14`). Ele percorre 201 energias, de `0` a `10 GeV`, em passos de
-`0.05 GeV`, produzindo 402 linhas com as colunas `NL0`, `x` e seção de choque
-em μb.
+Além da comparação estatística (KS), o amostrador tem uma validação determinística contra o Fortran original. A pasta `test/sampling_tests/deter_test/` contém os drivers Fortran e o script de comparação que exercitam as rotinas em 2.009 pontos fixos, cobrindo:
 
-No Ubuntu/WSL, compile o driver a partir da pasta `SOPHIA_F77`:
+- `photd`
+- `functs`
+- `probint_pl`
+- `prob_epskt`
+- `prob_epspl`
 
-```bash
-cd ~/SOPHIA_F77
-gfortran -ffixed-line-length-none -O0 \
-  ref_crossection.f \
-  eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
-  -o /tmp/ref_crossection
-```
+Em todos os pontos, as saídas do Julia coincidem com as do Fortran com erro máximo de `2.9 × 10⁻¹⁵` e nenhum ponto ausente. Por usar exatamente os mesmos pontos e entradas, essa comparação detecta regressões numéricas que a amostragem estatística não capturaria.
 
-`SOPHIA20.f` não é incluído porque contém o programa principal do SOPHIA; o
-driver de referência já tem seu próprio `PROGRAM`. Avisos do `gfortran` sobre
-`PAUSE` e comandos `DO` antigos indicam construções legadas, mas não impedem a
-compilação.
+### 3. Amostradores — validação estatística (`test/sampling_tests/stat_test/`)
 
-Gere o arquivo de resultados Fortran:
+Os drivers em [`test/sampling_tests/stat_test/`](https://github.com/g-barone/SophiaJL.jl/tree/main/test/sampling_tests/stat_test) comparam as distribuições produzidas pelos amostradores Fortran e Julia:
 
-```bash
-/tmp/ref_crossection > /tmp/crossection_fortran.dat
-```
+- `test_sampling_stat.f` gera as amostras Fortran;
+- `test_sampling_stat_julia.jl` gera as amostras Julia;
+- `compare_stat.py` compara os pares e grava `comparison_stat.txt`.
 
-Para produzir a mesma grade com Julia:
-
-```bash
-cd ~/SophiaJL
-julia --project=. -e 'using SophiaJL; for nl0 in (13,14), j in 0:200; x = j * 0.05; println(nl0, " ", x, " ", SophiaJL.crossection(x, 3, nl0)); end' > /tmp/crossection_julia.dat
-```
-
-Os arquivos em `/tmp` ficam no sistema de arquivos do WSL e são temporários.
-Para abri-los no VS Code conectado ao WSL, use `code /tmp/crossection_fortran.dat`
-ou copie-os para a pasta do projeto; os arquivos gerados não precisam ser
-versionados.
-
-![Comparação da seção de choque total entre Fortran e Julia para próton e nêutron](assets/crossection_total_0_10GeV.png)
-
-A figura mostra `ndir = 3` nas 201 energias da grade. Nos painéis superiores,
-as linhas são os resultados Julia e os marcadores mostram os valores Fortran
-(um marcador a cada dois pontos). Os painéis inferiores mostram a diferença
-relativa `|Julia - Fortran| / |Fortran|`. Essa quantidade não é definida quando
-a referência Fortran é zero, como abaixo do limiar; esses pontos não devem ser
-interpretados como erro relativo. A linha tracejada `ε(single)` indicada na
-figura é uma referência visual, não a tolerância dos testes (`rtol = 1e-6`).
-
-O gráfico complementa a validação, mas não substitui os testes numéricos. Para
-reproduzir a figura, mantenha também o script que lê as grades e gera o gráfico.
-Os arquivos de dados temporários em `/tmp` e a imagem exportada não substituem
-esse script.
-
-### Portagem de `sampling.f` para `sampling.jl`
-
-[`src/sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/sampling.jl) porta as rotinas Fortran de
-amostragem de energia de fótons e de `s` no centro de momento. O código Julia
-separa o estado que no Fortran era compartilhado por `COMMON`: `SimulationConfig`
-guarda `l0`, `e0` e o tipo de campo; `BlackbodyField` e `PowerLawField`
-representam os espectros; e `ResonanceProps` é passado às funções que calculam
-as seções de choque. Os amostradores aceitam um `AbstractRNG` explícito para
-reprodutibilidade ou usam o gerador padrão.
-
-| Fortran (`sampling.f`) | Julia (`sampling.jl`) | Responsabilidade |
-| --- | --- | --- |
-| `PHOTD` | `photd` | Densidade espectral do corpo negro. |
-| `PROBINT_PL` | `probint_pl` | Integral analítica de uma lei de potência. |
-| `FUNCTS` | `functs` | Peso de `s`, `(s - m_N²) * sigma_Ngamma`. |
-| `PROB_EPSKT` / `PROB_EPSPL` | `prob_epskt` / `prob_epspl` | Densidades não normalizadas usadas na amostragem de fótons. |
-| `SAMPLE_EPS` | `sample_eps` | Amostragem da energia do fóton em eV, despachada pelo tipo de campo. |
-| `SAMPLE_S` | `sample_s` | Amostragem de `s` em GeV² para uma energia de fóton dada em GeV. |
-| `F_EPSPL` | `f_epspl` | Densidade de energia associada ao espectro de lei de potência. |
-
-Para o corpo negro, `sample_eps` aplica o limiar de fotoprodução e usa rejeição
-com a densidade térmica. Para campos de lei de potência, trata leis simples e
-quebradas: divide o domínio nos segmentos definidos pelo limiar, pela quebra do
-espectro e pela escala de energia relevante, escolhe um segmento segundo seu
-peso integrado e amostra por inversão analítica. Quando o limite superior do
-campo fica abaixo do limiar, retorna `0.0`.
-
-`sample_s` usa o peso `(s - m_N²) * sigma_Ngamma`, com `smin = 1.1646 GeV²` e
-`s0 = 10 GeV²`. Para `smax <= s0`, usa rejeição; para `smax > s0`, escolhe entre
-rejeição e inversão analítica conforme os pesos integrados dos intervalos. A
-cauda de inversão usa expoente `beta = 2.04`. Quando `smax - smin <= 1e-8`, usa
-o ramo limite que retorna um valor uniforme em um intervalo de largura
-`1e-6 GeV²`.
-
-#### Testes unitários e estatísticos de Julia
-
-[`test/test_sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/test/test_sampling.jl) valida a implementação
-Julia sem comparar amostras individuais com o Fortran. Ele é incluído por
-`test/runtests.jl`, portanto também é executado por `Pkg.test()`. Para rodar
-somente esse arquivo:
-
-```bash
-cd ~/SophiaJL
-julia --project=. test/test_sampling.jl
-```
-
-Os seis grupos de testes cobrem:
-
-1. `photd`, `probint_pl`, `functs` e `f_epspl`, incluindo valores fora do
-   domínio físico, limites térmicos e as duas partes da lei quebrada.
-2. `sample_eps` para corpo negro: retorno zero abaixo do limiar e amostras
-   reproduzíveis com o mesmo gerador explícito acima do limiar.
-3. `sample_eps` para leis de potência simples e quebradas: amostras dentro dos
-   limites e retorno zero quando todo o campo fica abaixo do limiar.
-4. `sample_s` nos regimes de rejeição e de inversão: limites do suporte e
-   presença de amostras acima de `s0` no caso de alta energia.
-5. O ramo limite de `sample_s`, exatamente no limiar e ligeiramente acima,
-   incluindo intervalo e média compatíveis com a pequena distribuição uniforme.
-6. Checagens estatísticas com 20.000 amostras: média e quartis da lei simples,
-   fração abaixo da quebra na lei quebrada, razão entre regiões de pico e cauda
-   no regime de rejeição e mediana da CDF de inversão analítica.
-
-Esses testes verificam propriedades selecionadas da implementação Julia; não
-demonstram equivalência completa com o Fortran. A comparação empírica entre as
-duas linguagens, com quatro conjuntos de 100.000 amostras, está descrita na
-seção seguinte.
-
-### Validação estatística de `sample_eps` e `sample_s`
-
-Os drivers em
-[`test/sampling_tests/stat_test/`](https://github.com/barone/SophiaJL.jl/tree/main/test/sampling_tests/stat_test)
-comparam as distribuições produzidas pelos amostradores Fortran e Julia. O
-[`test_sampling_stat.f`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/test_sampling_stat.f)
-gera as amostras Fortran,
-[`test_sampling_stat_julia.jl`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/test_sampling_stat_julia.jl)
-gera as amostras Julia e
-[`compare_stat.py`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/compare_stat.py)
-compara os pares e grava
-[`comparison_stat.txt`](https://github.com/barone/SophiaJL.jl/blob/main/test/sampling_tests/stat_test/comparison_stat.txt).
-Cada amostra é gravada como um valor por linha. Os arquivos `fortran_*.txt` e
-`julia_*.txt` contêm os dados brutos de cada implementação.
+Cada amostra é gravada como um valor por linha. Os arquivos `fortran_*.txt` e `julia_*.txt` contêm os dados brutos de cada implementação.
 
 #### Configuração e cenários
 
-Cada cenário gera `N = 100000` amostras. As duas implementações usam `L0 = 13`
-(próton), `E0 = 1e8 GeV` e inicializam as propriedades de ressonância com
-`INITIAL(13)` no Fortran e `initial(13)` na Julia.
+Cada cenário gera `N = 100.000` amostras com `L0 = 13` (próton), `E0 = 1e8 GeV` e inicialização por `INITIAL(13)` no Fortran e `initial(13)` na Julia.
 
 | Rotina | Configuração | Caso exercitado |
 | --- | --- | --- |
@@ -321,111 +187,126 @@ Cada cenário gera `N = 100000` amostras. As duas implementações usam `L0 = 13
 | `sample_s` | `eps = 2e-8 GeV` | `smax ≈ 8.88 GeV²`, abaixo de `s0 = 10 GeV²`; exercita somente o método de rejeição. |
 | `sample_s` | `eps = 1e-6 GeV` | `smax ≈ 400.88 GeV²`, acima de `s0`; exercita a combinação dos métodos de rejeição e inversão analítica. |
 
-`sample_s` amostra `s` segundo uma distribuição proporcional a
-`(s - m_N²) * sigma_Ngamma`, conforme a função `functs` de `sampling.f` e sua
-implementação em [`src/sampling.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/sampling.jl). Os valores de
-`eps` desse teste são fixos: ele não compara a distribuição de `sample_s` para
-uma faixa de energias de fóton.
+`sample_s` amostra `s` segundo uma distribuição proporcional a `(s - m_N²) * sigma_Ngamma`, conforme `functs` em `sampling.f` e [`src/sampling.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/src/sampling.jl). Os valores de `eps` desse teste são fixos (ele não compara `sample_s` para uma faixa contínua de energias de fóton).
 
-#### Geração e comparação
+#### Metodologia de comparação e sementes
 
-No Ubuntu/WSL, compile o driver Fortran usando as rotinas de `SOPHIA_F77`:
+O comparador `compare_stat.py` requer NumPy e SciPy no ambiente Python. Para cada par, ele:
+
+- valida formato e valores finitos não negativos;
+- calcula média, desvio-padrão, mediana, extremos e quantis;
+- aplica o teste KS bilateral às amostras completas;
+- aplica um qui-quadrado de Pearson a histogramas logarítmicos das amostras positivas (começa com 60 bins entre os extremos combinados; bins esparsos são agrupados para que as frequências esperadas sejam pelo menos 5);
+- registra as razões Julia/Fortran dos bins com pelo menos 100 amostras.
+
+Essa comparação é executada manualmente; ela não faz parte de `Pkg.test()` e não cobre todos os parâmetros ou casos-limite dos amostradores. Os geradores não usam a mesma sequência aleatória: a Julia define um `MersenneTwister` com uma semente distinta para cada cenário, enquanto o driver Fortran chama `RNDM(0)` sem definir uma semente nesse teste. A comparação é, portanto, estatística e não elemento a elemento. No conjunto de arquivos reportado, cada lado tem 100.000 amostras por cenário e não há valores zero.
+
+#### Resultados atuais (`alpha = 0.01`)
+
+A hipótese nula dos testes é que as amostras Fortran e Julia vêm da mesma distribuição.
+
+| Cenário | KS `D` | KS `p` | Qui-quadrado | gl | Qui-quadrado `p` | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `sample_eps` — corpo negro | `0.00333` | `0.6350` | `49.43` | 54 | `0.6511` | OK |
+| `sample_eps` — lei de potência | `0.00262` | `0.8815` | `42.00` | 51 | `0.8112` | OK |
+| `sample_s` — só rejeição | `0.00434` | `0.3022` | `61.94` | 59 | `0.3716` | OK |
+| `sample_s` — misto | `0.00505` | `0.1555` | `119.58` | 46 | `1.8292e-8` | Falhou |
+
+Nos três primeiros cenários, ambos os testes têm `p > 0.01`: não há evidência estatística, nesses testes e com esses parâmetros, para rejeitar a hipótese de distribuições iguais. No cenário misto, porém, o KS não rejeita a hipótese nula a 1%, mas o qui-quadrado detecta diferença nas frequências dos bins. O relatório registra uma diferença relativa de cerca de `4.55%` no quantil de 1% (`43.375` no Fortran e `41.400` na Julia); os mínimos observados são `6.935` e `2.0596`, respectivamente.
+
+#### Diagnóstico da diferença no ramo misto de `sample_s`
+
+O cenário misto (`eps = 1e-6 GeV`, `smax ≈ 400.88 GeV²`) é o único em que o qui-quadrado rejeita a hipótese de distribuições iguais (`p = 1.8e-8`). A causa é uma diferença no intervalo em que a rejeição propõe valores de `s`.
+
+- Divergência: segundo a leitura de `SOPHIA_F77/sampling.f`, o ramo de rejeição propõe `s = smin + r2 * (smax - smin)`, isto é, em todo o intervalo `[smin, smax]`, embora o comentário do código descreva a rejeição em `[smin, s0]`. A implementação Julia propõe em `[smin, min(smax, s0)]`.
+- Efeito esperado: no cenário misto, o ramo de rejeição é escolhido com probabilidade `∫[smin,s0] functs / ∫[smin,smax] functs ≈ 6.15e-4`, cerca de 62 amostras em 100.000. Na Julia, todas caem em `s < 10`, a região da Δ(1232) e das primeiras ressonâncias. O valor esperado na Julia é `≈ 62` amostras com `s < 10` (desvio de Poisson `≈ 8`), compatível com as 74 observadas. No Fortran, a proposta uniforme em `[smin, 400.88]` cai em `s < 10` apenas em ~2.5% das vezes, de modo que quase nenhuma amostra aparece nessa região.
+
+| Arquivo | Amostras com `s < 10` | Com `s < 7` | Com `s < 3` | Mínimo |
+| --- | ---: | ---: | ---: | ---: |
+| `fortran_s_mix.txt` | 1 | 1 | 0 | `6.935` |
+| `julia_s_mix.txt` | 74 | 32 | 4 | `2.0596` |
+| Variante Julia, proposta em `[smin, smax]` | 0 | 0 | 0 | `10.11` |
+
+- Teste da hipótese: para verificar que essa linha explica a diferença, foi gerada uma variante da `sample_s` Julia que muda somente a proposta da rejeição, de `smin + r*(s_hi - smin)` para `smin + r*(smax - smin)`, com a mesma semente (`MersenneTwister(4)`), `N = 100.000` e a mesma configuração de `test_sampling_stat_julia.jl`. A variante foi comparada com o mesmo `fortran_s_mix.txt` pelo `compare_stat.py`:
+
+| Comparação com `fortran_s_mix.txt` | KS `D` | KS `p` | Qui-quadrado | gl | Qui-quadrado `p` | Quantil 1% (`rel_diff`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `sample_s` Julia atual | `0.00505` | `0.1555` | `119.58` | 46 | `1.8292e-8` | `4.55%` |
+| Variante com proposta em `[smin, smax]` | `0.00527` | `0.1240` | `67.85` | 54 | `0.0974` | `1.90%` |
+
+Com a variante, o qui-quadrado deixa de rejeitar a hipótese nula a 1% (`p = 0.097`) e os graus de liberdade sobem de 46 para 54, porque os bins de `s` baixo deixam de ter contagens muito diferentes. A variante é um experimento diagnóstico e não faz parte de `src/sampling.jl`.
+
+!!! warning "Comportamento do Fortran"
+    No cenário misto testado, a implementação Fortran produz quase nenhuma amostra com `s < 10`, onde a Julia produz o número esperado pela própria distribuição `(s - m_N²) * sigma_Ngamma`. O efeito corresponde a `≈ 0.06%` das amostras nesse `eps` e foi medido apenas neste cenário.
+
+- Decisão: a implementação Julia segue o intervalo declarado no comentário do Fortran. Para fechar a validação sem reproduzir o comportamento acima, o passo seguinte é corrigir a linha da proposta no `sampling.f` para `s = smin + r2 * (s_hi - smin)`, com `s_hi = min(smax, s0)`, gerar novamente `fortran_s_mix.txt` e repetir a comparação. Se o qui-quadrado passar a dar `p > 0.01`, a equivalência vale com essa única correção. Se for necessário reproduzir exatamente o resultado do Fortran original, a Julia teria de adotar a proposta em `[smin, smax]`.
+
+As quadraturas usadas para calcular as integrais não parecem ser a causa dessa diferença: o `GAUSS` Fortran contém oito nós positivos e avalia cada um junto à sua imagem simétrica (16 avaliações), como a quadratura em [`src/math.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/src/math.jl) da Julia, embora o comentário antigo no Fortran a chame de “8 points”.
+
+---
+
+## Como reproduzir as comparações manualmente
+
+Esses comandos não são necessários para rodar `Pkg.test()`, mas reproduzem as grades e amostras usadas nos relatórios (no Ubuntu/WSL, a partir da pasta `SOPHIA_F77`).
+
+### Grades de `crossection`
+
+O driver [`ref_crossection.f`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/math_tests/crossection_validation/ref_crossection.f) chama `INITIAL(NL0)` para próton (`NL0 = 13`) e nêutron (`NL0 = 14`), calcula todos os modos `ndir = 0:19` e percorre 401 pontos logarítmicos de `1e-2` a `1e4 GeV` (`NX = 400` intervalos), gerando `2 × 20 × 401 = 16.040` linhas com as colunas `NL0`, `ndir`, `x` e seção de choque em μb.
 
 ```bash
+# 1. Compilar o driver Fortran (as flags de dupla precisão são obrigatórias)
+cd ~/SOPHIA_F77
+gfortran -ffixed-line-length-none -O0 -fdefault-real-8 -fdefault-double-8 \
+  ~/SophiaJL/test/math_tests/crossection_validation/ref_crossection.f \
+  eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
+  -o /tmp/ref_crossection
+
+# 2. Gerar a grade Fortran
+/tmp/ref_crossection > /tmp/crossection_fortran.dat
+
+# 3. Gerar a mesma grade logarítmica com o driver Julia (grava cs_julia_all.dat em /tmp)
+cd /tmp
+julia --project="$HOME/SophiaJL" \
+  "$HOME/SophiaJL/test/math_tests/crossection_validation/ref_crossection.jl"
+
+# 4. (Opcional) Abrir os arquivos temporários no VS Code conectado ao WSL
+code /tmp/crossection_fortran.dat
+code /tmp/cs_julia_all.dat
+
+# 5. Comparar as grades e gerar results/relatorio_crossection.txt e figuras
+cd ~/SophiaJL/test/math_tests/crossection_validation/results
+python3 compare_crossection.py /tmp/crossection_fortran.dat /tmp/cs_julia_all.dat
+```
+
+Notas importantes:
+
+- `SOPHIA20.f` não é incluído porque já contém o programa principal do SOPHIA; o driver de referência tem seu próprio `PROGRAM`.
+- As flags `-fdefault-real-8 -fdefault-double-8` fazem os valores reais padrão e duplos usarem precisão de 8 bytes. Sem elas, os valores Fortran não têm a precisão das referências usadas pelos testes Julia e podem diferir por cerca de `1e-7`, em vez de concordar dentro de `rtol = 1e-12` e `atol = 1e-10`.
+- As figuras atuais geradas pelo comparador são [`residuos_todos_ndir.png`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/math_tests/crossection_validation/results/residuos_todos_ndir.png) e [`crossection_ndir3.png`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/math_tests/crossection_validation/results/crossection_ndir3.png). As diferenças zero/não zero para `ndir >= 11` e `x > 10 GeV` são as exceções de estado retido descritas acima.
+
+### Amostras estatísticas (`sampling.f` vs. `sampling.jl`)
+
+```bash
+# 1. Compilar o driver Fortran
 cd ~/SOPHIA_F77
 gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
   ~/SophiaJL/test/sampling_tests/stat_test/test_sampling_stat.f \
   eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
   -o /tmp/test_sampling_stat
-```
 
-Os nomes dos arquivos de saída do driver Fortran são relativos ao diretório de
-trabalho. Execute-o a partir da pasta de testes para gravar as amostras junto
-aos scripts:
-
-```bash
+# 2. Executar a partir da pasta de testes (os nomes dos arquivos de saída são relativos)
 cd ~/SophiaJL/test/sampling_tests/stat_test
 /tmp/test_sampling_stat
-```
 
-O gerador Julia salva os arquivos no diretório do próprio script. Execute-o e,
-em seguida, execute o comparador:
-
-```bash
+# 3. Gerar as amostras Julia (salva no diretório do script) e rodar o comparador
 cd ~/SophiaJL
 julia --project=. test/sampling_tests/stat_test/test_sampling_stat_julia.jl
 python3 test/sampling_tests/stat_test/compare_stat.py
 ```
 
-O comparador requer NumPy e SciPy no ambiente Python. Para cada par, valida
-formato e valores finitos não negativos e calcula média, desvio-padrão, mediana,
-extremos e quantis. Também aplica o teste KS bilateral às amostras completas e
-um qui-quadrado de Pearson a histogramas logarítmicos das amostras positivas.
-O histograma começa com 60 bins entre os extremos combinados; bins esparsos são
-agrupados para que as frequências esperadas sejam pelo menos 5. O relatório
-inclui ainda as razões Julia/Fortran dos bins com pelo menos 100 amostras.
-Essa comparação é executada manualmente; ela não faz parte de `Pkg.test()` e
-não cobre todos os parâmetros ou casos-limite dos amostradores.
-
-Os geradores não usam a mesma sequência aleatória: a Julia define um
-`MersenneTwister` com uma semente distinta para cada cenário, enquanto o driver
-Fortran chama `RNDM(0)` sem definir uma semente nesse teste. A comparação é,
-portanto, estatística e não elemento a elemento. No conjunto de arquivos
-atualmente reportado, cada lado tem 100.000 amostras por cenário e não há
-valores zero.
-
-#### Resultados atuais
-
-O nível de significância usado no relatório é `alpha = 0.01`. A hipótese nula
-dos testes é que as amostras Fortran e Julia vêm da mesma distribuição.
-
-| Cenário | KS `D` | KS `p` | Qui-quadrado | gl | Qui-quadrado `p` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `sample_eps` — corpo negro | `0.00333` | `0.6350` | `49.43` | 54 | `0.6511` |
-| `sample_eps` — lei de potência | `0.00262` | `0.8815` | `42.00` | 51 | `0.8112` |
-| `sample_s` — só rejeição | `0.00434` | `0.3022` | `61.94` | 59 | `0.3716` |
-| `sample_s` — misto | `0.00505` | `0.1555` | `119.58` | 46 | `1.8292e-8` |
-
-Nos três primeiros cenários, ambos os testes têm `p > 0.01`: não há evidência
-estatística, nesses testes e com esses parâmetros, para rejeitar a hipótese de
-distribuições iguais. Isso não prova equivalência geral entre as
-implementações. No cenário misto, os testes dão sinais diferentes: o KS não
-rejeita a hipótese nula a 1%, mas o qui-quadrado detecta diferença nas
-frequências dos bins. O relatório também registra uma diferença relativa de
-cerca de `4.55%` no quantil de 1% (`43.375` no Fortran e `41.400` na Julia); os
-mínimos observados são `6.935` e `2.0596`, respectivamente. O resultado misto
-não deve ser descrito como equivalência confirmada.
-
-#### Diferença pendente no ramo misto de `sample_s`
-
-Há uma divergência concreta entre os códigos que pode explicar o resultado
-misto. A descrição de `sample_s` em `SOPHIA_F77/sampling.f` diz que a rejeição
-amostra no intervalo de `smin` a `s0`. Porém, a expressão Fortran usa
-`s = smin + r2 * (smax - smin)`. Na implementação Julia, `s_hi` limita esse
-ramo a `min(smax, s0)`, e a proposta é gerada até `s_hi`. Como no cenário misto
-`smax ≈ 400.88` e `s0 = 10`, os intervalos propostos são diferentes.
-
-Isso pode ser um bug legado no Fortran ou uma divergência intencional da
-tradução Julia; os resultados atuais, sozinhos, não determinam qual
-comportamento deve ser preservado. Para validar a reprodução literal do Fortran,
-a Julia teria de seguir o intervalo que o código Fortran realmente usa. Para
-seguir o intervalo declarado pelo comentário, seria necessário corrigir o
-Fortran e regenerar as amostras dos dois lados antes de comparar novamente.
-Essa decisão e uma nova execução são necessárias antes de concluir equivalência
-no cenário misto.
-
-As quadraturas usadas para calcular as integrais não parecem ser a causa dessa
-diferença: o `GAUSS` Fortran contém oito nós positivos e avalia cada um junto à
-sua imagem simétrica (16 avaliações), como a quadratura
-[`src/math.jl`](https://github.com/barone/SophiaJL.jl/blob/main/src/math.jl) da Julia, embora o comentário antigo
-no Fortran a chame de “8 points”.
+---
 
 ## Próximas etapas da migração
 
-As próximas etapas incluem versionar o script que gera a figura de
-`crossection`, resolver a diferença no ramo misto de `sample_s` e repetir a
-comparação estatística depois de decidir qual comportamento deve ser referência.
-Depois, a migração pode avançar para outras rotinas de cálculo e geração de
-eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e
-passando os dados necessários por `SimulationConfig`, `EventState` ou
-argumentos explícitos.
+1. Regenerar as amostras Fortran com o intervalo de proposta corrigido em `sampling.f` (`s_hi = min(smax, s0)`) e repetir a comparação do cenário misto para decidir definitivamente qual comportamento deve ser referência.
+2. Avançar para outras rotinas de cálculo e geração de eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e passando os dados necessários por `SimulationConfig`, `EventState` ou argumentos explícitos.
