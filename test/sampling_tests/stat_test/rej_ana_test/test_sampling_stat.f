@@ -66,6 +66,10 @@ C     (D) sample_s -- misto rejeicao+inversao (smax ~ 401 > s0=10)
 
       END
 
-!gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
-!  test_sampling_stat.f eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
-!  -o /home/barone/SOPHIA_F77/test_sampling_stat
+! Compile and run from this directory:
+! gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
+!   test_sampling_stat.f ../../../../../SOPHIA_F77/eventgen.f \
+!   ../../../../../SOPHIA_F77/sampling.f ../../../../../SOPHIA_F77/inpoutput.f \
+!   ../../../../../SOPHIA_F77/jetset74dp.f ../../../../../SOPHIA_F77/rndm.f \
+!   -o test_sampling_stat
+! ./test_sampling_stat

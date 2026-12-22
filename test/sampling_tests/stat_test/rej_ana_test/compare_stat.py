@@ -5,6 +5,7 @@ from scipy import stats #type: ignore
 
 
 DATA_DIR = Path(__file__).resolve().parent
+JULIA_DATA_DIR = DATA_DIR.parent
 REPORT_PATH = DATA_DIR / "comparison_stat.txt"
 QUANTILES = (0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99)
 DATASETS = (
@@ -153,7 +154,7 @@ def main():
                 report,
                 name,
                 DATA_DIR / fortran_filename,
-                DATA_DIR / julia_filename,
+                JULIA_DATA_DIR / julia_filename,
             )
 
     print(f"Relatorio salvo em: {REPORT_PATH}")

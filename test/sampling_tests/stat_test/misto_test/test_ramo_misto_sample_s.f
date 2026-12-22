@@ -67,7 +67,10 @@ C     (D) sample_s -- misto rejeicao+inversao (smax ~ 401 > s0=10)
       END
 
 
-!gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8   
-! ~/SOPHIA_F77/test_ramo_misto_sample_s.f   ~/SOPHIA_F77/eventgen.f 
-! ~/SOPHIA_F77/sampling_fix.f   ~/SOPHIA_F77/inpoutput.f ~/SOPHIA_F77/jetset74dp.f 
-! ~/SOPHIA_F77/rndm.f   -o test_test_ramo_misto
+! Compile and run from this directory:
+! gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
+!   test_ramo_misto_sample_s.f ../../../../../SOPHIA_F77/eventgen.f \
+!   ../../../../../SOPHIA_F77/sampling_fix.f ../../../../../SOPHIA_F77/inpoutput.f \
+!   ../../../../../SOPHIA_F77/jetset74dp.f ../../../../../SOPHIA_F77/rndm.f \
+!   -o test_ramo_misto
+! ./test_ramo_misto

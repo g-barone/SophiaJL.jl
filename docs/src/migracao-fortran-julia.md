@@ -170,9 +170,10 @@ Em todos os pontos, as saídas do Julia coincidem com as do Fortran com erro má
 
 Os drivers em [`test/sampling_tests/stat_test/`](https://github.com/g-barone/SophiaJL.jl/tree/main/test/sampling_tests/stat_test) comparam as distribuições produzidas pelos amostradores Fortran e Julia:
 
-- `test_sampling_stat.f` gera as amostras Fortran;
+- `rej_ana_test/test_sampling_stat.f` gera as amostras Fortran do caso sem correção;
+- `misto_test/test_ramo_misto_sample_s.f` gera as amostras Fortran do caso corrigido;
 - `test_sampling_stat_julia.jl` gera as amostras Julia;
-- `compare_stat.py` compara os pares e grava `comparison_stat.txt`.
+- os comparadores em cada subpasta comparam as amostras e gravam os relatórios junto aos dados Fortran.
 
 Cada amostra é gravada como um valor por linha. Os arquivos `fortran_*.txt` e `julia_*.txt` contêm os dados brutos de cada implementação.
 
@@ -287,21 +288,21 @@ Notas importantes:
 ### Amostras estatísticas (`sampling.f` vs. `sampling.jl`)
 
 ```bash
-# 1. Compilar o driver Fortran
-cd ~/SOPHIA_F77
+# 1. Compilar e executar o driver Fortran no diretório da análise
+cd ~/SophiaJL/test/sampling_tests/stat_test/rej_ana_test
 gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
-  ~/SophiaJL/test/sampling_tests/stat_test/test_sampling_stat.f \
-  eventgen.f sampling.f inpoutput.f jetset74dp.f rndm.f \
-  -o /tmp/test_sampling_stat
+  test_sampling_stat.f \
+  ../../../../../SOPHIA_F77/eventgen.f ../../../../../SOPHIA_F77/sampling.f \
+  ../../../../../SOPHIA_F77/inpoutput.f ../../../../../SOPHIA_F77/jetset74dp.f \
+  ../../../../../SOPHIA_F77/rndm.f \
+  -o test_sampling_stat
+./test_sampling_stat
 
-# 2. Executar a partir da pasta de testes (os nomes dos arquivos de saída são relativos)
-cd ~/SophiaJL/test/sampling_tests/stat_test
-/tmp/test_sampling_stat
-
-# 3. Gerar as amostras Julia (salva no diretório do script) e rodar o comparador
+# 2. Gerar as amostras Julia (salvas em stat_test) e comparar com Fortran
 cd ~/SophiaJL
 julia --project=. test/sampling_tests/stat_test/test_sampling_stat_julia.jl
-python3 test/sampling_tests/stat_test/compare_stat.py
+cd test/sampling_tests/stat_test/rej_ana_test
+python3 compare_stat.py
 ```
 
 ### Diagnóstico de `sample_s` com Fortran corrigido
@@ -311,38 +312,34 @@ Durante a análise da rotina `sample_s`, foi identificada uma inconsistência no
 Para corrigir essa inconsistência, o limite superior do intervalo de proposta foi redefinido como `s_hi = min(s_max, s_0)`, de modo que a geração dos candidatos passou a ser realizada no intervalo adequado, sem interferir no tratamento da região de maior energia.
 
 A correção foi testada em `SOPHIA_F77/sampling_fix.f`, usando o driver
-`SOPHIA_F77/test_ramo_misto_sample_s.f`. Para reproduzir as quatro amostras
-Fortran corrigidas:
+`test/sampling_tests/stat_test/misto_test/test_ramo_misto_sample_s.f`. Para
+reproduzir as quatro amostras Fortran corrigidas:
 
 ```bash
-mkdir -p ~/stat_fix
-cd ~/stat_fix
+cd ~/SophiaJL/test/sampling_tests/stat_test/misto_test
 gfortran -ffixed-line-length-none -O2 -fdefault-real-8 -fdefault-double-8 \
-  ~/SOPHIA_F77/test_ramo_misto_sample_s.f \
-  ~/SOPHIA_F77/eventgen.f ~/SOPHIA_F77/sampling_fix.f \
-  ~/SOPHIA_F77/inpoutput.f ~/SOPHIA_F77/jetset74dp.f \
-  ~/SOPHIA_F77/rndm.f \
-  -o test_test_ramo_misto
-./test_test_ramo_misto
+  test_ramo_misto_sample_s.f \
+  ../../../../../SOPHIA_F77/eventgen.f ../../../../../SOPHIA_F77/sampling_fix.f \
+  ../../../../../SOPHIA_F77/inpoutput.f ../../../../../SOPHIA_F77/jetset74dp.f \
+  ../../../../../SOPHIA_F77/rndm.f \
+  -o test_ramo_misto
+./test_ramo_misto
 ```
 
 O driver gera 100.000 valores por arquivo:
 `fortran_eps_bb_misto.txt`, `fortran_eps_pl_misto.txt`,
 `fortran_s_rej_misto.txt` e `fortran_s_mix_misto.txt`. Para compará-los com as
-amostras Julia já geradas (`julia_eps_bb.txt`, `julia_eps_pl.txt`,
-`julia_s_rej.txt` e `julia_s_mix.txt`), copie os quatro arquivos Fortran para
-a pasta de testes e execute o comparador específico:
+amostras Julia salvas em `stat_test` (`julia_eps_bb.txt`, `julia_eps_pl.txt`,
+`julia_s_rej.txt` e `julia_s_mix.txt`), execute o comparador específico:
 
 ```bash
-cp -v ~/stat_fix/fortran_*_misto.txt \
-  ~/SophiaJL/test/sampling_tests/stat_test/
-cd ~/SophiaJL/test/sampling_tests/stat_test
+cd ~/SophiaJL/test/sampling_tests/stat_test/misto_test
 python3 compare_stat_misto.py
 ```
 
 `compare_stat_misto.py` grava o relatório em `comparison_stat_misto.txt`.
-Reexecutar o driver sobrescreve os quatro arquivos em `~/stat_fix`; o comando
-`cp` também substitui cópias anteriores com os mesmos nomes em `stat_test`.
+As amostras Fortran e o relatório ficam em `misto_test`; as amostras Julia são
+lidas do diretório pai `stat_test`.
 
 Após a correção, foram comparadas `10^5` amostras Fortran com outras `10^5`
 amostras Julia, utilizando os mesmos parâmetros físicos para o cenário misto.
