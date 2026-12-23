@@ -1,0 +1,8 @@
+CASE 1 target=  9.000000E+00 actual=  9.000000E+00 eps_fixed=  2.029912E-08
+CASE 2 target=  9.999900E+00 actual=  9.999900E+00 eps_fixed=  2.279887E-08
+CASE 3 target=  1.000000E+01 actual=  1.000000E+01 eps_fixed=  2.279912E-08
+CASE 4 target=  1.000010E+01 actual=  1.000010E+01 eps_fixed=  2.279937E-08
+CASE 5 target=  1.100000E+01 actual=  1.100000E+01 eps_fixed=  2.529912E-08
+CASE 6 target=  2.000000E+01 actual=  2.000000E+01 eps_fixed=  4.779912E-08
+CASE 7 target=  1.000000E+02 actual=  1.000000E+02 eps_fixed=  2.477991E-07
+CASE 8 target=  4.000000E+02 actual=  4.000000E+02 eps_fixed=  9.977991E-07

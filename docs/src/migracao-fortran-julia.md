@@ -382,11 +382,54 @@ A partir desses resultados, adotamos como referência o comportamento da rotina 
 
 Conclusão: a implementação Julia foi validada estatisticamente em relação à versão corrigida da rotina Fortran para o cenário misto. Essa comparação também estabelece a versão corrigida como referência para as próximas etapas de validação da migração.
 
-Observação metodológica: os testes não demonstram equivalência matemática entre as distribuições; indicam apenas que, para os parâmetros e o tamanho amostral utilizados, não foram detectadas diferenças estatisticamente significativas. Para uma validação mais abrangente, ainda é interessante investigar outros valores de `s_max`, especialmente nas proximidades da transição `s_max = s_0`.
+Observação metodológica: os testes não demonstram equivalência matemática entre as distribuições; indicam apenas que, para os parâmetros e o tamanho amostral utilizados, não foram detectadas diferenças estatisticamente significativas. A seção seguinte amplia a análise para valores próximos e distantes da transição `s_max = s_0`; outros parâmetros físicos e tamanhos amostrais ainda podem ser investigados.
+
+### Validação de `sample_s` na transição entre métodos
+
+Foram comparadas 100.000 amostras por implementação para oito valores de `s_max`:
+`9`, `9.9999`, `10`, `10.0001`, `11`, `20`, `100` e `400 GeV²`. Os casos
+`9.9999`, `10` e `10.0001` concentram-se ao redor da transição `s_0 = 10`;
+os demais verificam o comportamento abaixo e acima dela. Para cada alvo, o
+driver calcula `eps_fixed` invertendo a expressão de `s_max` e usa a massa do
+próton da própria implementação. O Fortran usa `sampling_fix.f`, e a Julia usa
+`sample_s` de `src/sampling.jl`.
+
+Os drivers são `SOPHIA_F77/test_transition_sample_s.f` e
+[`test_transition_sample_s_julia.jl`](../../test/sampling_tests/transition_test/test_transition_sample_s_julia.jl).
+O comparador [`compare_transition.py`](../../test/sampling_tests/transition_test/compare_transition.py)
+gera `comparison_transition.txt` no diretório `transition_test`.
+
+| `s_max` | Amostras `s ≥ 10` (Fortran/Julia) | KS `p` | Qui-quadrado `p` |
+| ---: | ---: | ---: | ---: |
+| 9 | 0 / 0 | 0.02177 | 0.13559 |
+| 9.9999 | 0 / 0 | 0.57512 | 0.58313 |
+| 10 | 0 / 0 | 0.04706 | 0.17509 |
+| 10.0001 | 2 / 0 | 0.36602 | 0.01340 |
+| 11 | 17285 / 17387 | 0.12008 | 0.24461 |
+| 20 | 74761 / 74905 | 0.46804 | 0.10745 |
+| 100 | 99032 / 98950 | 0.41521 | 0.64204 |
+| 400 | 99939 / 99950 | 0.57142 | 0.84549 |
+
+Cada amostra contém 100.000 valores, sem zeros, e os valores observados ficaram
+dentro dos limites de `s` definidos para cada caso. Com `alpha = 0.01`, nenhum
+dos testes KS ou qui-quadrado rejeita a hipótese nula em qualquer cenário. O
+KS passou marginalmente nos casos `s_max = 9` (`p = 0.02177`) e `s_max = 10`
+(`p = 0.04706`): ambos ficam acima do limiar de 1%, mas abaixo de 5%, então
+seriam rejeitados individualmente se `alpha = 0.05`. O menor `p` do
+qui-quadrado é `0.01340`, em `s_max = 10.0001`, também próximo do limiar
+escolhido. Nesse caso, apenas duas amostras Fortran e nenhuma Julia ficaram
+acima de `s_0`; como a faixa acima do limite é muito estreita, essa diferença
+é compatível com a flutuação de uma amostra finita.
+
+As contagens acima de `s_0` crescem conforme `s_max` aumenta, e as estatísticas
+dos dois geradores não mostram divergência significativa ao nível de 1% para
+os parâmetros testados. Isso valida a concordância observada entre
+`sampling_fix.f` e `sample_s` nesses oito pontos.
 
 ---
 
 ## Próximas etapas da migração
 
-1. Avaliar a incorporação da correção validada em `SOPHIA_F77/sampling_fix.f` na implementação canônica `SOPHIA_F77/sampling.f` e ampliar a validação para valores de `s_max` próximos à transição `s_max = s_0`.
+1. Avaliar a incorporação da correção validada em `SOPHIA_F77/sampling_fix.f` na implementação canônica `SOPHIA_F77/sampling.f` e repetir a validação de transição após essa integração.
+
 2. Avançar para outras rotinas de cálculo e geração de eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e passando os dados necessários por `SimulationConfig`, `EventState` ou argumentos explícitos.
