@@ -143,6 +143,8 @@ Os valores de referência foram gerados por um driver Fortran que chama `INITIAL
 
 Os resultados Julia e Fortran não são idênticos bit a bit, mas os casos selecionados concordam dentro da tolerância indicada.
 
+![Seção de choque total para prótons e nêutrons: comparação entre Julia e Fortran de 0 a 10 GeV.](assets/crossection_total_0_10GeV.png)
+
 !!! warning "Modos `ndir ≥ 11` acima de 10 GeV"
     No Fortran original, `CROSSECTION(x, ndir, nl0)` com `ndir ≥ 11` e `x > 10 GeV` não tem um resultado definido pelo cálculo: a rotina retorna o valor de `sig_res` retido da última chamada com `x ≤ 10`. Em um processo recém-iniciado, o driver testado retornou `0` para `CROSSECTION(20, 11, 13)`; depois de uma chamada em `x = 10`, retornou `4.4188543382399290E-03`. A implementação Julia não depende do histórico de chamadas e retorna `0` acima de 10 GeV. Para comparações de equivalência numérica, exclua esses pontos para `ndir ≥ 11`.
 
