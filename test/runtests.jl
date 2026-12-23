@@ -9,4 +9,5 @@ using Test
     include("test_math.jl")
     include("test_crossection.jl")
     include("test_sampling.jl")
+    include("test_decays.jl")
 end

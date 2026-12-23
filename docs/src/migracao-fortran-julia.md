@@ -90,7 +90,24 @@ As chamadas `initial(13)` e `initial(14)` selecionam os parâmetros de ressonân
 - `sample_eps`: para corpo negro, aplica o limiar de fotoprodução e usa rejeição com a densidade térmica. Para leis de potência (simples ou quebradas), divide o domínio entre limiar, quebra do espectro e escala de energia relevante, escolhe um segmento pelo peso integrado e amostra por inversão analítica. Retorna `0.0` se todo o campo estiver abaixo do limiar.
 - `sample_s`: utiliza `smin = 1.1646 GeV²` e `s0 = 10 GeV²`. Para `smax <= s0`, usa apenas rejeição; para `smax > s0`, combina rejeição e inversão analítica (cauda com `beta = 2.04`). Quando `smax - smin <= 1e-8`, usa o ramo limite que retorna um valor uniforme em um intervalo de largura `1e-6 GeV²`.
 
----
+
+## Decaimentos (`DECPAR` / `DECSIB` → `src/decays.jl`)
+
+`src/decays.jl` porta a geração de decaimentos e a cascata SIBYLL para o registro
+dinâmico `Event`. As rotinas recebem um `AbstractRNG` explícito para permitir
+reprodutibilidade; também há métodos que usam o gerador padrão.
+
+| Fortran (`eventgen.f`) | Julia (`decays.jl`) | Função |
+| --- | --- | --- |
+| `DECPAR(LA, P0, ...)` | `decpar(rng, la, p0, idb)` | Seleciona o canal pela tabela `CBR`/`KDEC` e retorna os códigos e 5-momentos das filhas. |
+| `DECPAR(0, P0, ND, LL, ...)` | `decpar_phasespace(rng, p0, ll)` | Gera um decaimento em espaço de fase para a lista de filhas fornecida. |
+| `DECSIB` | `decsib!(rng, st)` | Percorre as partículas instáveis do evento, acrescenta as filhas e registra o índice da mãe em `Event.parents`. |
+
+`p0` e cada 5-momento retornado seguem `(px, py, pz, E, massa)`, em GeV. A
+cascata usa a cópia mutável `st.idb` de `EventState`; uma mãe decaída tem seu
+código deslocado em `+10000` ou `-10000`, preservando o sinal da partícula.
+`decpar` também aplica a tabela `LBARP` ao rotular filhas de antipartículas.
+
 
 ## Validação atual
 
@@ -580,3 +597,5 @@ observadas compatíveis com os pesos em 4 de 5 casos (com 1 caso marginal
 atribuível a flutuação), e (c) condicionais equivalentes em ambas as regiões
 valida o regime misto: a escolha entre rejeição e inversão usa o peso correto
 e a distribuição dentro de cada região coincide entre as duas implementações.
+
+#### Validação de CDF empírica e teórica de `sampling.jl`

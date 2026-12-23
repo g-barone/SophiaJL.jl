@@ -41,7 +41,7 @@ julia> round(crossection(0.34, 3, 13); digits = 2)
 ```
 
 Para amostrar a energia de um fóton de fundo e o `s` da colisão, descreva a simulação
-com um `SimulationConfig`. Aqui, um próton de ``10^8`` GeV em um campo de corpo negro
+com um [`SimulationConfig`](@ref). Aqui, um próton de ``10^8`` GeV em um campo de corpo negro
 de 6000 K:
 
 ```jldoctest
