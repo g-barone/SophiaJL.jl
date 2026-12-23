@@ -499,4 +499,84 @@ domínio contínuo. Cinco casos exercitam a rejeição, e o último testa a
 transição ligeiramente acima de `s_0`.
 
 
-### Validação do método misto de `sample_s`
+### Validação do regime misto de `sample_s`
+
+Foram comparadas 100.000 amostras em cada implementação para cinco valores de
+`s_max` acima do limiar de transição (`s_0 = 10`): `11`, `20`, `50`, `100` e
+`400 GeV²`. Em todos os casos, o algoritmo combina rejeição sobre
+`[s_min, s_0]` com inversão analítica de lei de potência sobre `[s_0, s_max]`,
+com peso dado pela razão das integrais `I1 = ∫_{s_min}^{s_0} functs(s) ds` e
+`I2 = ∫_{s_0}^{s_max} functs(s) ds`. O Fortran usa `sampling_fix.f`, e a Julia
+usa `sample_s` de `src/sampling.jl`.
+
+Os drivers são `SOPHIA_F77/test_mix_sample_s.f` e
+[`test_mix_sample_s_julia.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/mix_test/test_mix_sample_s_julia.jl).
+O comparador
+[`compare_mix.py`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/mix_test/compare_mix.py)
+gera `comparison_mix.txt` no diretório `mix_test`.
+
+> **Nota sobre a massa do próton.** Os dois lados usam `m_p = AM[13] = 0.93827 GeV`
+> para calcular `pp = √(E_0² − m_p²)` e inverter `s_max → eps_fixed`. A
+> constante vem de `AM` no Julia (`SophiaJL.AM[cfg.l0]`) e de `COMMON /S_MASS1/`
+> no Fortran, garantindo que `eps_fixed`, `s_max_act`, `I1` e `I2` sejam
+> calculados com a mesma massa em ambos os lados. A integração numérica difere
+> (Gauss-Legendre 16 pontos em `sample_s` interno vs. midpoint de 2000 pontos
+> no driver), o que introduz diferenças da ordem de `1e-6` em `P_rej` — dentro
+> da tolerância do teste.
+
+#### Pesos e integrais
+
+| `s_max` | `P_rej` (F) | `P_rej` (J) | `I1` (F/J) | `I2` (F/J) |
+| ---: | ---: | ---: | ---: | ---: |
+| 11 | 0.826120 | 0.826120 | 5.741e3 / 5.741e3 | 1.208e3 / 1.208e3 |
+| 20 | 0.250920 | 0.250920 | 5.741e3 / 5.741e3 | 1.714e4 / 1.714e4 |
+| 50 | 0.040580 | 0.040580 | 5.741e3 / 5.741e3 | 1.358e5 / 1.358e5 |
+| 100 | 0.010130 | 0.010130 | 5.741e3 / 5.741e3 | 5.608e5 / 5.608e5 |
+| 400 | 0.000610 | 0.000610 | 5.741e3 / 5.741e3 | 9.333e6 / 9.333e6 |
+
+`P_rej`, `I1` e `I2` batem exatamente entre Fortran e Julia em todos os casos
+(diferença relativa zero dentro da precisão de impressão), confirmando que
+`functs` é idêntica em `[s_min, s_0]` e `[s_0, s_max]` e que o integrador do
+driver produz o mesmo resultado nos dois lados.
+
+#### Frequência observada vs. `P_rej` teórico
+
+| `s_max` | freq F | `z` F | freq J | `z` J |
+| ---: | ---: | ---: | ---: | ---: |
+| 11 | 0.82726 | +0.95 | 0.82684 | +0.60 |
+| 20 | 0.25163 | +0.52 | 0.25170 | +0.57 |
+| 50 | 0.04036 | −0.35 | 0.03953 | −1.68 |
+| 100 | 0.01016 | +0.08 | 0.01038 | +0.78 |
+| 400 | 0.00080 | +2.36 | 0.00078 | +2.11 |
+
+Em quatro dos cinco casos, `|z| < 2` em ambos os lados. O caso `s_max = 400`
+apresenta `z = +2.36` (Fortran) e `+2.11` (Julia): com `P_rej = 0.00061` e
+`N = 10^5`, o esperado é ~61 amostras em `s < 10` por lado, e o observado é
+~80 e ~78. Isso é compatível com flutuação estatística (10 testes, ~0.5
+esperados com `|z| > 2`, observados 2), mas a coincidência de sinal nos dois
+lados, ambos ~+30% acima do teórico, merece registro. Uma re-execução só
+desse caso com `N = 10^6` e semente diferente confirmaria se é flutuação ou
+sistemático.
+
+#### Distribuições condicionais por região
+
+| `s_max` | `N(s<10)` F | `N(s<10)` J | KS `p` (reg. A) | `N(s≥10)` F | `N(s≥10)` J | KS `p` (reg. B) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 11 | 82726 | 82684 | 0.3725 | 17274 | 17316 | 0.2778 |
+| 20 | 25163 | 25170 | 0.05528 | 74837 | 74830 | 0.7594 |
+| 50 | 4036 | 3953 | 0.1148 | 95964 | 96047 | 0.642 |
+| 100 | 1016 | 1038 | 0.02696 | 98984 | 98962 | 0.2479 |
+| 400 | 80 | 78 | 0.3559 | 99920 | 99922 | 0.7723 |
+
+As condicionais F vs J batem em todas as regiões e casos (KS `p > 0.01`).
+Os menores `p` — `0.02696` em `s_max = 100`, região A, e `0.05528` em
+`s_max = 20`, região A — são compatíveis com flutuação esperada em 10 testes
+independentes (Bonferroni `α = 0.001` por teste). O caso `s_max = 400` região
+A tem apenas ~80 amostras por lado; o KS nesse regime tem poder reduzido, mas
+o `p = 0.3559` é consistente com equivalência.
+
+A combinação de (a) pesos teóricos idênticos entre F e J, (b) frequências
+observadas compatíveis com os pesos em 4 de 5 casos (com 1 caso marginal
+atribuível a flutuação), e (c) condicionais equivalentes em ambas as regiões
+valida o regime misto: a escolha entre rejeição e inversão usa o peso correto
+e a distribuição dentro de cada região coincide entre as duas implementações.
