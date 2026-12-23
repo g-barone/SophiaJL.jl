@@ -13,6 +13,34 @@
 # ==============================================================================
 
 
+"""
+    PhotonField
+
+Tipo abstrato dos modelos de campo de fótons de fundo. Ele é o parâmetro de tipo
+de [`SimulationConfig`](@ref), e é por ele que [`SophiaJL.sample_eps`](@ref) escolhe, por
+despacho múltiplo, o algoritmo que amostra a energia do fóton.
+
+Implementações disponíveis:
+
+- [`BlackbodyField`](@ref): espectro térmico de corpo negro;
+- [`PowerLawField`](@ref): espectro em lei de potência, simples ou quebrada.
+
+No Fortran, o modelo é escolhido por variáveis de `/INPUT/`: `TBB > 0` seleciona o
+corpo negro e `TBB <= 0` seleciona a lei de potência. Aqui a escolha é feita pelo
+tipo. Para acrescentar um novo modelo, defina um subtipo de `PhotonField` e um
+método de `sample_eps` para `SimulationConfig{MeuCampo}`.
+
+# Exemplo
+
+```jldoctest
+julia> BlackbodyField(6000.0) isa PhotonField
+true
+
+julia> PowerLawField(2.0, 1.0e-2, 1.0e2) isa PhotonField
+true
+```
+"""
+
 abstract type PhotonField end
 
 
@@ -137,6 +165,31 @@ end
 Base.length(ev::Event) = length(ev.ids)
 
 
+"""
+    reset!(ev::Event) -> Event
+    reset!(st::EventState) -> EventState
+
+Esvazia o registro de partículas e zera `nproc`. Para um `EventState`, apenas o
+`event` interno é reiniciado: `ideb`, `idb`, `par`, `res_prop` e os demais campos
+não são alterados. Retorna o próprio objeto, o que permite encadear chamadas.
+
+# Exemplo
+
+```jldoctest
+julia> ev = Event();
+
+julia> push_particle!(ev, 13, (0.0, 0.0, 10.0, 10.04, 0.93827));
+
+julia> length(ev)
+1
+
+julia> reset!(ev);
+
+julia> length(ev), ev.nproc
+(0, 0)
+```
+"""
+
 function reset!(ev::Event)
     empty!(ev.ids)
     empty!(ev.parents)
@@ -145,6 +198,33 @@ function reset!(ev::Event)
     return ev
 end
 
+
+"""
+    push_particle!(ev::Event, id::Int, p::NTuple{5, Float64}, parent::Int = 0) -> Event
+
+Acrescenta uma partícula ao final do registro `ev`.
+
+# Argumentos
+- `id`: código da partícula, no mesmo esquema de índices de `NAMP` (`1:49`);
+- `p = (px, py, pz, E, massa)`, em GeV;
+- `parent`: valor armazenado em `ev.parents`, correspondente a `LLIST1` no Fortran
+  (padrão `0`).
+
+A função não atualiza `ev.nproc`, que fica sob controle do chamador. Retorna `ev`.
+
+# Exemplo
+
+```jldoctest
+julia> ev = Event();
+
+julia> push_particle!(ev, 13, (0.0, 0.0, 10.0, 10.04, 0.93827));
+
+julia> push_particle!(ev, 7, (0.0, 0.0, 1.0, 1.01, 0.13957), 1);
+
+julia> ev.ids, ev.parents
+([13, 7], [0, 1])
+```
+"""
 
 function push_particle!(
     ev::Event,
@@ -165,6 +245,49 @@ end
 # 4. Estado mutável de execução (/S_RUN/, IDB, PAR, Ideb)
 # ==============================================================================
 
+
+"""
+    EventState(res_prop::ResonanceProps; ideb = DEFAULT_IDEB, stabilize_defaults = false)
+
+Estado mutável de uma execução. Reúne o que o Fortran mantinha em blocos `COMMON`
+compartilhados (`/S_RUN/`, `IDB`, `PAR` e `Ideb`). Cada instância tem cópias
+próprias dos dados que podem mudar, então execuções independentes, inclusive em
+threads diferentes, não alteram as tabelas padrão nem umas às outras.
+
+# Campos
+- `event::Event`: registro de partículas do evento corrente;
+- `ideb::Int`: nível de depuração (`Ideb`); o padrão é `DEFAULT_IDEB`;
+- `sqs`, `s`, `q2min`, `xmin`, `zmin`, `kb`, `kt`, `a1`, `a2`: variáveis herdadas de
+  `/S_RUN/`. Começam em `0.0` (reais), `0` (inteiros) e `0.5` (`a1` e `a2`). Nenhuma
+  rotina portada até agora as lê ou as altera;
+- `idb::Vector{Int}`: cópia mutável de `DEFAULT_IDB`, a tabela de ponteiros de
+  decaimento;
+- `par::Vector{Float64}`: cópia mutável de `DEFAULT_PAR`, os parâmetros do modelo;
+- `res_prop::ResonanceProps`: propriedades das ressonâncias do núcleon incidente;
+- `icount`, `ic`: campos auxiliares, inicializados em `0` e ainda sem uso.
+
+# Palavras-chave
+- `ideb`: valor inicial de `ideb`.
+- `stabilize_defaults`: com `true`, torna negativos os ponteiros de `idb` dos índices
+  `4:10`, `27` e `32` (μ⁺, μ⁻, π⁰, π⁺, π⁻, K⁺, K⁻, ρ⁰ e ω), o que marca essas partículas
+  como estáveis. O padrão `false` preserva o comportamento do Fortran, em que essa
+  alteração está comentada.
+
+# Exemplo
+
+```jldoctest
+julia> st = EventState(initial(13));
+
+julia> st.ideb, length(st.idb), length(st.par)
+(0, 49, 8)
+
+julia> EventState(initial(13); stabilize_defaults = true).idb[6] < 0
+true
+
+julia> st.idb[6] > 0   # a tabela padrão não é alterada
+true
+```
+"""
 
 mutable struct EventState
     event::Event
@@ -232,6 +355,37 @@ reset!(st::EventState) = (reset!(st.event); st)
 # 5. Configuração da simulação (/input/)
 # ==============================================================================
 
+
+"""
+    SimulationConfig(l0::Int, e0::Real, field::PhotonField)
+
+Configuração de entrada de uma simulação. Substitui, no que já foi portado, o
+`COMMON /INPUT/` do Fortran (`L0`, `E0` e os parâmetros do campo de fótons).
+
+# Campos
+- `l0::Int`: núcleon incidente, `13` (próton) ou `14` (nêutron);
+- `e0::Float64`: energia do núcleon no referencial do laboratório [GeV];
+- `field`: campo de fótons de fundo, um [`BlackbodyField`](@ref) ou um
+  [`PowerLawField`](@ref).
+
+O tipo é paramétrico no tipo do campo, `SimulationConfig{F}`, e é essa informação
+que [`SophiaJL.sample_eps`](@ref) usa no despacho. Lança `ArgumentError` se `l0` não for
+`13` nem `14`, ou se `e0` for menor que a massa do núcleon (`AM[l0]`).
+
+Cobre apenas os dados de entrada usados pelas rotinas já portadas.
+
+# Exemplo
+
+```jldoctest
+julia> cfg = SimulationConfig(13, 1.0e8, BlackbodyField(6000.0));
+
+julia> cfg.l0, cfg.e0
+(13, 1.0e8)
+
+julia> typeof(cfg.field)
+BlackbodyField
+```
+"""
 
 struct SimulationConfig{F <: PhotonField}
     l0::Int          # 13 = próton, 14 = nêutron

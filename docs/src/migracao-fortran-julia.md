@@ -426,10 +426,75 @@ dos dois geradores não mostram divergência significativa ao nível de 1% para
 os parâmetros testados. Isso valida a concordância observada entre
 `sampling_fix.f` e `sample_s` nesses oito pontos.
 
----
 
-## Próximas etapas da migração
+### Validação do método de rejeição de `sample_s`
 
-1. Repetir os testes com pelo menos 5 sementes diferentes.
+Foram comparadas 100.000 amostras por implementação para seis valores de
+`eps_fixed`. Os `s_max` efetivos, calculados com a massa do próton usada por
+cada implementação, são `1.164600`, `1.200351`, `2.000351`, `5.000351`,
+`9.000351` e `10.000351 GeV²`. O primeiro caso testa o retorno especial para
+o intervalo degenerado; os casos 2–5 exercitam o ramo de rejeição. O último fica
+`0.000351 GeV²` acima de `s_0 = 10` e, portanto, entra ligeiramente no fluxo
+misto; não é um caso de rejeição pura. O caso de `s_max ≈ 1.2` ainda está
+abaixo do pico do Δ(1232).
 
-2. Avançar para outras rotinas de cálculo e geração de eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e passando os dados necessários por `SimulationConfig`, `EventState` ou argumentos explícitos.
+O Fortran usa `sampling_fix.f`, e a Julia usa `sample_s` de `src/sampling.jl`.
+Os drivers são `SOPHIA_F77/test_rejection_sample_s.f` e
+[`test_rejection_sample_s_julia.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/reject_test/test_rejection_sample_s_julia.jl).
+O comparador
+[`compare_rejec.py`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/reject_test/compare_rejec.py)
+gera `comparison_rejection.txt` no diretório `reject_test`.
+
+#### Verificação de `pmax` e dos limites
+
+| `s_max` efetivo | `fmax` (Fortran) | `fmax` (Julia) | dif. rel. | fora da tolerância (F/J) | `FUNCTS > 1300` (F/J) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.164600 (degenerado) | 0.0714 | 0.0714 | 0 | 0 / 0 | 0 / 0 |
+| 1.200351 | 18.89 | 18.89 | 0 | 0 / 0 | 0 / 0 |
+| 2.000351 | 329.5 | 329.5 | 0 | 0 / 0 | 0 / 0 |
+| 5.000351 | 559.7 | 559.7 | 0 | 0 / 0 | 0 / 0 |
+| 9.000351 | 1038 | 1038 | 0 | 0 / 0 | 0 / 0 |
+| 10.000351 | 1152 | 1152 | 0 | 0 / 0 | 0 / 0 |
+
+O `fmax` é o máximo de `functs(s)` em uma grade de 2.000 pontos entre
+`s_min` e `s_max`. Os valores coincidem entre Fortran e Julia na precisão
+apresentada. O maior valor da grade é `1152` em `s_max = 10.000351`, cerca
+de 11% abaixo de `pmax = 1300`; nenhuma das amostras avaliadas excedeu esse
+teto. Isso é evidência empírica para os casos testados, não uma garantia
+matemática sobre todos os pontos do intervalo.
+
+A coluna de limites conta valores fora da tolerância usada pelo driver. No
+caso degenerado, `sample_s` retorna `s_min + U · 10⁻⁶`, embora `s_max = s_min`;
+por isso, o driver aplica uma tolerância superior especial de `10⁻⁵`. Nos
+demais casos, a tolerância é `10⁻⁹` em torno dos limites.
+
+#### Comparação das distribuições
+
+| `s_max` | KS `p` | Qui-quadrado `p` |
+| ---: | ---: | ---: |
+| 1.164600 (degenerado) | 0.47145 | 0.89820 |
+| 1.200351 | 0.34857 | 0.42936 |
+| 2.000351 | 0.66139 | 0.26445 |
+| 5.000351 | 0.65762 | 0.55703 |
+| 9.000351 | 0.80012 | 0.33449 |
+| 10.000351 | 0.47145 | 0.54178 |
+
+Cada amostra contém 100.000 valores, sem zeros, e os valores observados
+ficaram dentro da tolerância dos limites descrita acima. Com `alpha = 0.01`,
+nenhum teste KS ou qui-quadrado rejeita a hipótese nula. O menor `p` do KS é
+`0.34857` em `s_max = 1.200351`, e o menor `p` do qui-quadrado é `0.26445`
+em `s_max = 2.000351`; ambos estão bem acima do limiar escolhido.
+
+No caso degenerado (`s_max = s_min`), as duas implementações reproduzem o
+retorno especial: `mean = 1.16460050` e `std ≈ 2.89×10⁻⁷`, compatíveis com
+`s_min + U · 10⁻⁶`; a maior diferença relativa entre os quantis reportados é
+aproximadamente `1.6×10⁻⁹`.
+
+Em conjunto, os resultados dão evidência de concordância entre
+`sampling_fix.f` e `sample_s` para os parâmetros testados. Não demonstram
+equivalência matemática nem provam que `pmax` limita `functs` em todo o
+domínio contínuo. Cinco casos exercitam a rejeição, e o último testa a
+transição ligeiramente acima de `s_0`.
+
+
+### Validação do método misto de `sample_s`
