@@ -395,8 +395,8 @@ próton da própria implementação. O Fortran usa `sampling_fix.f`, e a Julia u
 `sample_s` de `src/sampling.jl`.
 
 Os drivers são `SOPHIA_F77/test_transition_sample_s.f` e
-[`test_transition_sample_s_julia.jl`](../../test/sampling_tests/transition_test/test_transition_sample_s_julia.jl).
-O comparador [`compare_transition.py`](../../test/sampling_tests/transition_test/compare_transition.py)
+[`test_transition_sample_s_julia.jl`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/transition_test/test_transition_sample_s_julia.jl).
+O comparador [`compare_transition.py`](https://github.com/g-barone/SophiaJL.jl/blob/main/test/sampling_tests/transition_test/compare_transition.py)
 gera `comparison_transition.txt` no diretório `transition_test`.
 
 | `s_max` | Amostras `s ≥ 10` (Fortran/Julia) | KS `p` | Qui-quadrado `p` |
