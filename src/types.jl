@@ -386,7 +386,6 @@ julia> typeof(cfg.field)
 BlackbodyField
 ```
 """
-
 struct SimulationConfig{F <: PhotonField}
     l0::Int          # 13 = próton, 14 = nêutron
     e0::Float64      # energia do núcleon incidente no lab [GeV]

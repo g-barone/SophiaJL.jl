@@ -1,0 +1,77 @@
+Validação 3-way: Fortran vs Julia vs CDF teórica
+DATA_IN  = /home/barone/SophiaJL/test/sampling_tests/transition_test
+DATA_OUT = /home/barone/SophiaJL/test/sampling_tests/CDF_test
+alpha = 0.01; Bonferroni = 0.0013
+======================================================================
+
+=== case 1 (smax = 9) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 6.7200e-03  p = 0.0218
+max|F_emp_F - F_alg|  D = 2.6186e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 5.1368e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 2.6186e-03
+max|F_alg  - F_phys|  D = 0.0000e+00
+  veredito: OK
+
+=== case 2 (smax = 9.9999) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 3.4900e-03  p = 0.5751
+max|F_emp_F - F_alg|  D = 2.1249e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 1.8073e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 2.1249e-03
+max|F_alg  - F_phys|  D = 0.0000e+00
+  veredito: OK
+
+=== case 3 (smax = 10) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 6.1200e-03  p = 0.0471
+max|F_emp_F - F_alg|  D = 4.3869e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 2.3655e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 4.3869e-03
+max|F_alg  - F_phys|  D = 0.0000e+00
+  veredito: OK
+
+=== case 4 (smax = 10.0001) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 4.1100e-03  p = 0.3660
+max|F_emp_F - F_alg|  D = 2.3363e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 2.9150e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 2.3363e-03
+max|F_alg  - F_phys|  D = 5.0245e-08
+  veredito: OK
+
+=== case 5 (smax = 11) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 5.3000e-03  p = 0.1201
+max|F_emp_F - F_alg|  D = 5.1545e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 2.6806e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 4.5861e-03
+max|F_alg  - F_phys|  D = 1.1406e-03
+  veredito: OK
+
+=== case 6 (smax = 20) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 3.7900e-03  p = 0.4680
+max|F_emp_F - F_alg|  D = 1.4044e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 2.5578e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 3.6550e-03
+max|F_alg  - F_phys|  D = 2.7943e-03
+  veredito: OK
+
+=== case 7 (smax = 100) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 3.9500e-03  p = 0.4152
+max|F_emp_F - F_alg|  D = 2.6287e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 1.8056e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 8.4018e-03
+max|F_alg  - F_phys|  D = 6.1649e-03
+  veredito: OK
+
+=== case 8 (smax = 400) ===
+N = 100000 (F), 100000 (J);  grid = 2300 pontos
+KS F vs J:            D = 3.5000e-03  p = 0.5714
+max|F_emp_F - F_alg|  D = 2.2035e-03  (crit ~4.3007e-03)
+max|F_emp_J - F_alg|  D = 2.6641e-03  (crit ~4.3007e-03)
+max|F_emp_F - F_phys| D = 4.1162e-03
+max|F_alg  - F_phys|  D = 1.9185e-03
+  veredito: OK
