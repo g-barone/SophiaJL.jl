@@ -430,6 +430,6 @@ os parâmetros testados. Isso valida a concordância observada entre
 
 ## Próximas etapas da migração
 
-1. Avaliar a incorporação da correção validada em `SOPHIA_F77/sampling_fix.f` na implementação canônica `SOPHIA_F77/sampling.f` e repetir a validação de transição após essa integração.
+1. Repetir os testes com pelo menos 5 sementes diferentes.
 
 2. Avançar para outras rotinas de cálculo e geração de eventos, identificando as variáveis `COMMON` que cada rotina lê ou altera e passando os dados necessários por `SimulationConfig`, `EventState` ou argumentos explícitos.
